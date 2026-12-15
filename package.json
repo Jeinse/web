@@ -1,0 +1,28 @@
+{
+  "name": "jiao-zhan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "tsx --test tests/*.test.ts",
+    "sim": "tsx scripts/sim.ts",
+    "publish:static": "npm run build && node scripts/stage.mjs",
+    "names": "node scripts/names.mjs",
+    "check:privacy": "node scripts/privacy.mjs"
+  },
+  "dependencies": {
+    "peerjs": "1.5.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "pinyin-pro": "^3.27.0",
+    "playwright": "^1.62.1",
+    "prettier": "^3.6.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8"
+  }
+}
