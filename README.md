@@ -6,14 +6,14 @@
 
 | 关卡 | 生存时间 | 过关诀窍 |
 | --- | --- | --- |
-| 01 中央广场 · 早八点名 | 30 秒 | 从下落的弹幕中找空隙，留意左右两侧的点名球。 |
+| 01 中央广场 · 早八点名 | 30 秒 | 从下落的弹幕中找空隙，留意左右两侧的闹钟和书包。 |
 | 02 篮球场 · 全场紧逼 | 40 秒 | 横向球阵留有通道，绕开两侧的交叉传球。 |
 | 03 教学楼 · 期末风暴 | 50 秒 | 紧贴螺旋的缝隙移动，最后十秒留一招大笑清屏。 |
 
 ## 操作和计分
 
 - 用方向键、WASD 或在画面任意位置按住拖动。按住 Shift 可以慢移。手机上可以在奶蛙旁边滑动，不会挡住角色。
-- 奶蛙肚子上的白点是判定区域。红蓝弹只碰到身体算擦弹。每次受伤扣一颗心，之后有两秒保护时间。
+- 奶蛙肚子上的白点是判定区域。障碍物只碰到身体算擦弹。每次受伤扣一颗心，之后有两秒保护时间。
 - 生存每秒加 50 分。每颗弹幕擦过白点附近可加 35 分和 6% 笑气，金星加 150 分和 25% 笑气。
 - 笑气蓄满后按空格或点「大笑清屏」，每消除一颗弹幕加 5 分，并获得两秒保护时间。
 - 按 P、Esc 或点暂停按钮可暂停。离开窗口时自动暂停。
@@ -39,7 +39,8 @@ python3 -m http.server 3000
 
 ## 美术、图标与字体
 
-- MSavioti 的 [Crystal Orbs 32x32](https://opengameart.org/content/crystal-orbs-32x32) 提供红蓝弹幕，Kenney 的 [Platformer Pack Redux](https://opengameart.org/content/platformer-pack-redux-360-assets) 提供星星和爱心，均为 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)。
+- 三关障碍物分别为闹钟与书包、篮球与足球、课本与作业纸。图标来自 Twitter 及贡献者的 [Twemoji 14.0.2](https://github.com/twitter/twemoji/tree/v14.0.2/assets/72x72)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。原始 PNG 仅重命名，显示时缩放。
+- Kenney 的 [Platformer Pack Redux](https://opengameart.org/content/platformer-pack-redux-360-assets) 提供星星和爱心，均为 [CC0](https://creativecommons.org/publicdomain/zero/1.0/)。
 - [Lucide 0.468.0](https://github.com/lucide-icons/lucide/tree/0.468.0/icons) 图标采用 [ISC 许可](assets/icons/LICENSE)。
 - [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 使用了本站文字的字体子集，采用 [SIL OFL 1.1](assets/fonts/OFL.txt)。
 

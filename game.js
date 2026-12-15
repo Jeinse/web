@@ -15,10 +15,18 @@ const ctx = canvas.getContext('2d');
 const keys = new Set();
 let state = null, mode = 'home', drag = null, accumulator = 0;
 const images = {};
-for (const name of ['naiwa','red_ball','blue_ball','star','hudHeart_full','hudHeart_empty']) {
+for (const name of ['naiwa','star','hudHeart_full','hudHeart_empty']) {
   images[name] = new Image();
   images[name].src = 'assets/' + name + '.png';
 }
+
+const obstacles = [['alarm','bag'],['basket','football'],['book','note']].map(pair =>
+  pair.map(name => {
+    const img = new Image();
+    img.src = 'assets/school/' + name + '.png';
+    return img;
+  })
+);
 
 function decorate() {
   // 菜单弹幕使用与游戏相同的素材。
@@ -30,7 +38,7 @@ function decorate() {
     [31,45,7,2],[67,54,5,2],[22,19,5,2],[78,15,7.5,2],[47,9,3,2]
   ];
   for (const [x,y,size,kind] of items) {
-    const img = images[['red_ball','blue_ball','star'][kind]].cloneNode();
+    const img = (kind === 2 ? images.star : obstacles[(y > 50 ? 2 : 0)][kind]).cloneNode();
     img.className = kind === 2 ? 'gold' : 'orb';
     img.style.cssText = 'left:'+x+'%;top:'+y+'%;width:'+size+'em;animation-delay:-'+(x+y)%5+'s';
     $('#flair').append(img);
@@ -412,14 +420,14 @@ function render() {
   ctx.drawImage(images.naiwa,-23,-33,46,54);
   ctx.restore();
   for(const b of s.bullets) {
-    const pic=b.color?images.blue_ball:images.red_ball;
+    const pic=obstacles[s.level][b.color];
     const {x,y,r}=b;
     if(!reduced){
-      ctx.globalAlpha=.3;
+      ctx.globalAlpha=.2;
       ctx.drawImage(pic,x-b.vx*.048-r*.78,y-b.vy*.048-r*.78,r*1.56,r*1.56);
       ctx.globalAlpha=1;
     }
-    circle(x,y,r+.25,'#fff','#12234c',1.2);
+    circle(x,y,r+.55,'#fff','#12234c',1.25);
     ctx.drawImage(pic,x-r,y-r,2*r,2*r);
   }
   circle(p.x,p.y,6,'white',s.immune?'#00cddd':'#0b1433',2);
