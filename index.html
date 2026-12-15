@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="山湖之间，收下晨曦、落日与星夜三幅风景，下载你喜欢的山湖壁纸。">
+  <title>山湖之间 · Jeinse</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%23101f32'/%3E%3Ccircle cx='32' cy='15' r='6' fill='%23ffd597'/%3E%3Cpath d='M6 34 19 14 27 27 32 21 42 34Z' fill='%23fff5df'/%3E%3C/svg%3E">
+  <style>
+    /* 落日采用插画的默认颜色。另两种时段只需替换调色板。 */
+    :root {
+      --text: #192739;
+      --margin: clamp(24px, 6.5vw, 144px);
+      --serif: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+    }
+    body[data-time="morning"] {
+      --sky-top: #76bcd8; --sky-mid: #c7e7ed; --sky-low: #fff3ce;
+      --glow: #fff1b6; --sun: #fffef1; --cloud: #fffef7; --cloud-shadow: #f8ffff;
+      --ridge: #87b7c6; --snow: #fffbee; --hill: #5e90a2; --woods: #356f7c;
+      --pine: #164454; --ink: #0c293b; --water: #4aa5b9; --reflection: #ffedba;
+    }
+    body[data-time="night"] {
+      --text: #f2f5ff; --stars: 1;
+      --sky-top: #081432; --sky-mid: #203465; --sky-low: #968ac1;
+      --glow: #5b72af; --sun: #fffde6; --cloud: #8c95c9; --cloud-shadow: #434a84;
+      --ridge: #515b91; --snow: #97afe1; --hill: #303a69; --woods: #192747;
+      --pine: #111c3a; --ink: #060f24; --water: #223a69; --reflection: #cee5ff;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; color: var(--text); background: #101f32;
+      font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .page {
+      position: relative; isolation: isolate; overflow: hidden;
+      height: 100vh; height: 100svh; min-height: 460px;
+      padding: max(4.6vh, env(safe-area-inset-top)) var(--margin)
+               max(6vh, env(safe-area-inset-bottom));
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .landscape {
+      position: absolute; z-index: -1; top: 0; left: 67%; transform: translateX(-67%);
+      width: max(100%, 160vh); width: max(100%, 160svh); height: 100%;
+      pointer-events: none;
+    }
+    .landscape svg { width: 100%; height: 100%; display: block; }
+    header, footer, .brand, .picker, button, .source {
+      display: flex; align-items: center;
+    }
+    header, footer { justify-content: space-between; }
+    button, .source {
+      font: inherit; font-size: 15px; font-weight: 500; color: inherit;
+      text-decoration: none; border: 0; background: none; cursor: pointer;
+      border-radius: 100px; gap: 9px; justify-content: center;
+      transition: background .2s, color .2s;
+    }
+    button:focus-visible, .source:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+    .brand { gap: 11px; font: bold clamp(18px,1.45vw,26px) var(--serif); letter-spacing: .1em; }
+    .brand svg { width: 2em; }
+    .source { padding: 10px 16px; background: #ffffff26; border: 1px solid #ffffff70; font-size: 14px; }
+    .source:hover { background: #ffffff55; }
+    main { position: absolute; top: 27%; transform: translateY(-50%); }
+    .eyebrow {
+      display: flex; gap: 14px; align-items: center; margin: 0;
+      font: 600 clamp(11px, .9vw, 15px) Arial, sans-serif; letter-spacing: .3em;
+    }
+    .eyebrow::before { content: ""; width: 42px; height: 1px; background: currentColor; }
+    h1 {
+      margin: .15em 0 .21em -.035em; font: 700 min(7.2vw,11vh) / 1.25 var(--serif);
+      letter-spacing: .08em;
+    }
+    #verse { font: 500 clamp(16px, 1.36vw, 24px) / 1.6 var(--serif); letter-spacing: .14em; margin: 0; }
+    footer { color: #fffaf2; }
+    .picker, #save {
+      background: rgba(33, 48, 67, .58); border: 1px solid #ffffff45;
+      padding: 5px; border-radius: 100px; backdrop-filter: blur(12px);
+    }
+    .picker button { height: 44px; padding: 0 clamp(15px, 1.65vw, 32px); letter-spacing: .06em; }
+    .picker button:hover, #save:hover { background: #ffffff24; }
+    .picker [aria-pressed="true"], .picker [aria-pressed="true"]:hover {
+      background: #fff7e8; color: #16283d; outline-color: #fff7e8;
+    }
+    button svg { height: 21px; width: 21px; }
+    #save { height: 50px; padding: 0 20px; }
+    #status { position: absolute; right: var(--margin); bottom: calc(6vh + 60px); font-size: 14px; }
+    @media (max-aspect-ratio: 1/1) {
+      .page { padding-top: max(4vh, env(safe-area-inset-top)); padding-bottom: max(5vh, env(safe-area-inset-bottom)); }
+      main { top: 20%; }
+      h1 { font-size: min(12vw, 7.5vh); }
+      .page { background: var(--sky-top, #91b3cf); }
+      .landscape { top: 4%; left: 69%; transform: translateX(-71%); }
+      .landscape svg { overflow: visible; }
+      #verse { font-size: clamp(14px, 3.6vw, 19px); }
+    }
+    @media (max-width: 640px) {
+      .brand { gap: 7px; }
+      .source { font-size: 13px; gap: 6px; padding: 8px 12px; }
+      .source svg:first-child { width: 17px; }
+      .eyebrow { font-size: 10px; }
+      .eyebrow::before { width: 28px; }
+      .picker { padding: 4px; }
+      .picker button { gap: 5px; height: 39px; font-size: 14px; padding: 0 3vw; }
+      .picker button svg { width: 18px; }
+      #save { height: 49px; width: 49px; padding: 0; }
+      #save span { display: none; }
+    }
+    @media (max-height: 675px) and (orientation: portrait) {
+      .eyebrow { display: none; }
+      main { top: 21%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button, .source { transition: none; }
+    }
+    @media (max-width: 365px) {
+      :root { --margin: 15px; }
+      .picker button { padding: 0 8px; }
+    }
+    @media (min-aspect-ratio: 2/1) {
+      .landscape { width: 100%; left: 0; transform: none; }
+      main { top: 25%; }
+      h1 { font-size: 10vh; }
+    }
+    @media (max-height: 550px) and (orientation: landscape) {
+      .page { min-height: 320px; padding-top: 3vh; padding-bottom: 4vh; }
+      .brand { font-size: 16px; }
+      .source { padding: 6px 12px; font-size: 12px; }
+      main { top: 25%; }
+      .eyebrow { display: none; }
+      #verse { font-size: 14px; }
+      .picker button { height: 34px; font-size: 13px; }
+      #save { height: 44px; font-size: 13px; }
+    }
+  </style>
+</head>
+<body data-time="sunset">
+  <div class="page">
+    <div class="landscape">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--sky-top,#91b3cf)"/>
+            <stop offset="0.61" stop-color="var(--sky-mid,#ffb394)"/>
+            <stop offset="1" stop-color="var(--sky-low,#ffe5a6)"/>
+          </linearGradient>
+          <radialGradient id="halo" >
+            <stop offset="0" stop-color="var(--glow,#ffdd8d)"/>
+            <stop offset="0.28" stop-color="var(--glow,#ffdd8d)" stop-opacity="0.75"/>
+            <stop offset="0.67" stop-color="var(--glow,#ffdd8d)" stop-opacity="0.27"/>
+            <stop offset="1" stop-color="var(--glow,#ffdd8d)" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--ridge,#d78781)"/>
+            <stop offset="1" stop-color="var(--sky-low,#ffe5a6)" stop-opacity="0.63"/>
+          </linearGradient>
+          <linearGradient id="range" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--hill,#945f78)"/>
+            <stop offset="1" stop-color="var(--ridge,#d78781)"/>
+          </linearGradient>
+          <linearGradient id="timber" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--woods,#4a4c68)"/>
+            <stop offset="1" stop-color="var(--hill,#945f78)"/>
+          </linearGradient>
+          <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--sky-low,#ffe5a6)"/>
+            <stop offset="0.22" stop-color="var(--ridge,#d78781)"/>
+            <stop offset="0.56" stop-color="var(--water,#59849b)"/>
+            <stop offset="1" stop-color="var(--pine,#23384d)"/>
+          </linearGradient>
+          <linearGradient id="glitter" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="var(--reflection,#ffdb91)" stop-opacity="0"/>
+            <stop offset="0.43" stop-color="var(--reflection,#ffdb91)" stop-opacity="0.65"/>
+            <stop offset="0.49" stop-color="var(--reflection,#ffdb91)" stop-opacity="0.85"/>
+            <stop offset="0.52" stop-color="var(--reflection,#ffdb91)" stop-opacity="0.85"/>
+            <stop offset="0.59" stop-color="var(--reflection,#ffdb91)" stop-opacity="0.63"/>
+            <stop offset="1" stop-color="var(--reflection,#ffdb91)" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="deep" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--ink,#101f32)" stop-opacity="0"/>
+            <stop offset="1" stop-color="var(--ink,#101f32)"/>
+          </linearGradient>
+          <path id="fir" d="M0-108L-2-97l-2 2 2-1-5 8 4-1-3 4-3 2 5-1-3 5-5 3 4 1-2 2 6-2-4 6-5 3 4 1-6 4 5-1-1 2 6-2-7 6-5 2 5 1-3 2 5-1-6 5-5 1 5 2 4-1-2 3 9-4-8 8-5 2 4 1-9 5 8-1-3 3 10-2-5 5-11 5 7 1-6 3 8-1 5-1-5 5 11-4-1 21h5l-1-24 8 4-1-3 8 4-1-3 9 1-13-8-5-6 9 3-2-3 10 2-10-8 4 1-10-8 8 3-2-3 6 1-9-6-6-9 10 4-3-5 6 1-7-5-3-5 5 1-9-10 5 2-3-4 6 1-8-7 4 1-5-8 4 1-4-6 2 1Z"/>
+          <path id="trees" d="M0 0l3-17 3 17l2-23 2 23l1-16 1 16l3-15 3 15l3-8 3 8l1-8 1 8l2-14 2 14l3-14 3 14l2-7 2 7l3-8 3 8l4-5 4 5l1-22 1 22l3-7 3 7l2-16 2 16l4-13 4 13l1-6 1 6l1-6 1 6l4-17 4 17l2-16 2 16l3-21 3 21l4-22 4 22l3-16 3 16l1-20 1 20l2-11 2 11l3-13 3 13l2-23 2 23l4-8 4 8l1-18 1 18l3-15 3 15l4-22 4 22l2-17 2 17l4-11 4 11l3-10 3 10l4-8 4 8l4-11 4 11l4-22 4 22l1-14 1 14l4-12 4 12l1-18 1 18l1-18 1 18l3-20 3 20l1-17 1 17l4-15 4 15l4-8 4 8l3-20 3 20l3-16 3 16Z"/>
+        <g id="grove">
+          <use href="#fir" transform="translate(0 2) scale(0.52)"/>
+          <use href="#fir" transform="translate(13 -5) scale(0.34)"/>
+          <use href="#fir" transform="translate(26 -2) scale(0.73)"/>
+          <use href="#fir" transform="translate(39 -2) scale(0.55)"/>
+          <use href="#fir" transform="translate(52 -3) scale(0.51)"/>
+          <use href="#fir" transform="translate(65 -1) scale(0.36)"/>
+          <use href="#fir" transform="translate(78 -3) scale(0.4)"/>
+          <use href="#fir" transform="translate(91 -3) scale(0.66)"/>
+          <path d="M-9-18L4-22 14-20 22-27 39-20 49-28 62-20 80-23 98-15 94 -8 88-6 82-9 71-5 51-8 39-4 22-8 17-1 10-4 6-2 0-5Z"/>
+        </g>
+          <path id="swift" d="M0 0Q10-2 17 4Q21-4 34-6Q21-2 18 8Q13 2 0 0"/>
+          <path id="dots0" d="M681 80h.1M475 161h.1M752 290h.1M561 247h.1M465 267h.1M272 469h.1M124 365h.1M331 428h.1M512 426h.1M763 312h.1M31 68h.1M109 463h.1M332 155h.1M174 31h.1M264 33h.1M339 343h.1M164 375h.1M353 440h.1M170 128h.1M28 190h.1M357 372h.1M518 292h.1M399 264h.1M494 166h.1M429 428h.1M376 212h.1M447 381h.1M650 424h.1M719 137h.1M101 191h.1M598 93h.1M451 128h.1" stroke="var(--sun,#fffbdc)" stroke-linecap="round" stroke-width="1.5"/>
+          <path id="dots1" d="M100 427h.1M340 379h.1M182 250h.1M158 66h.1M798 442h.1M3 465h.1M268 213h.1M17 271h.1M577 346h.1M440 117h.1M50 438h.1M690 56h.1M249 95h.1M346 435h.1M684 198h.1M28 174h.1M282 94h.1M325 68h.1M112 243h.1M419 148h.1M674 173h.1M730 318h.1M80 432h.1M348 44h.1M127 206h.1M795 161h.1M500 36h.1M796 209h.1M553 56h.1M574 284h.1M286 418h.1M622 468h.1" stroke="var(--sun,#fffbdc)" stroke-linecap="round" stroke-width="2.7"/>
+        </defs>
+        <path fill="url(#sky)" d="M0 0H1600V660H0Z"/>
+        <circle fill="url(#halo)" cx="1100" cy="372" r="493"/>
+        <g style="opacity:var(--stars,0)">
+          <use href="#dots0" x="0" y="0"/>
+          <use href="#dots1" x="0" y="0"/>
+          <use href="#dots0" x="800" y="-50"/>
+          <use href="#dots1" x="800" y="-30"/>
+          <path fill="var(--sun,#fffbdc)" d="M105 156l2 7 6 2-6 1-2 7-1-7-6-1 6-2ZM370 89l2 7 6 2-6 1-2 7-1-7-6-1 6-2ZM830 267l2 7 6 2-6 1-2 7-1-7-6-1 6-2ZM1345 169l2 7 6 2-6 1-2 7-1-7-6-1 6-2ZM1225 106l2 7 6 2-6 1-2 7-1-7-6-1 6-2ZM723 330l2 7 6 2-6 1-2 7-1-7-6-1 6-2ZM1515 111l2 7 6 2-6 1-2 7-1-7-6-1 6-2Z"/>
+        </g>
+        <g fill="var(--cloud-shadow,#ef8882)" opacity="0.3">
+          <path d="M0 111Q43 109 73 125L135 129 107 132 193 146 234 147 197 151 284 161 153 156 104 147 27 144 0 139ZM0 161L104 170 147 179 43 174 0 176ZM1600 87Q1549 89 1514 122L1460 128 1434 146 1302 165 1252 176 1330 176 1324 180 1406 173 1542 163 1600 153ZM1368 198L1513 171 1600 173 1600 190 1492 187Z"/>
+          <path d="M783 204L898 217 976 220 935 224 1071 230 969 232 829 220 854 218ZM1267 251L1341 241 1431 240 1477 230 1597 222 1553 237 1420 246Z"/>
+        </g>
+        <g fill="var(--cloud,#fff0cc)" opacity="0.63">
+          <path d="M0 150L114 155 185 169 112 164 138 169 43 159 0 160ZM0 221L87 229 150 240 52 233 0 236ZM1149 221L1271 206 1329 204 1405 189 1443 191 1511 181 1600 179 1600 194 1504 190 1409 200 1434 202 1342 206 1266 215 1270 212ZM1269 258L1384 246 1340 254 1423 250 1451 244 1600 234 1600 244 1472 250 1368 260Z"/>
+          <path opacity="0.66" d="M796 226L879 234 940 232 998 242 1095 248 1027 250 858 240ZM937 261L986 262 1010 266ZM1193 274L1299 267 1383 268 1302 269Z"/>
+          <path d="M0 316L115 336 74 335 181 348 91 342 0 340ZM527 365L688 378 718 375 837 389 944 393 807 393 706 385 609 379 675 381ZM714 400L945 408 983 412 873 411ZM913 369L1051 374 1078 378 989 376ZM1212 334L1312 325 1371 325 1468 310 1589 314 1481 315 1425 325 1364 330Z"/>
+        </g>
+        <circle fill="var(--sun,#fffbdc)" cx="1100" cy="341" r="80"/>
+          <path fill="var(--cloud,#fff0cc)" opacity="0.79" d="M1117 351L1238 344 1289 344 1317 338 1422 333 1462 328 1522 327 1438 339 1382 339 1329 344 1302 350 1206 349 1229 352ZM985 385L1108 387 1137 391 1032 390ZM1174 371L1341 366 1290 370Z"/>
+        <g fill="var(--woods,#4a4c68)" opacity="0.95">
+          <use href="#swift" transform="translate(802 303) scale(0.96)"/>
+          <use href="#swift" transform="translate(861 272) scale(0.55)"/>
+          <use href="#swift" transform="translate(771 265) scale(0.42)"/>
+          <use href="#swift" transform="translate(889 293) scale(0.35)"/>
+          <use href="#swift" transform="translate(829 328) scale(0.46)"/>
+        </g>
+          <path fill="url(#mist)" opacity="0.6" d="M0 454L85 406 109 429 125 425 137 432 175 445 236 481 303 458 340 474 375 470 400 483 459 465 473 469 488 462 542 489 568 492 610 476 636 490 661 480 696 493 747 468 769 464 796 451 831 461 847 460 875 443 892 437 906 424 934 440 958 444 966 441 991 455 1037 474 1076 465 1082 456 1104 447 1112 452 1148 437 1190 451 1269 414 1600 417 1600 649H0Z"/>
+          <path fill="url(#mist)" opacity="0.87" d="M629 582L674 538 691 536 712 518 727 514 751 498 769 496 814 478 841 482 874 467 890 473 916 481 949 471 975 485 997 487 1022 503 1048 513 1103 490 1130 489 1158 478 1203 492 1351 440 1432 469 1600 404V649H603Z"/>
+          <path fill="var(--snow,#ffdeac)" opacity="0.7" d="M751 498L770 496 814 478 841 482 818 483 809 493 796 496 765 518 773 507 785 500 784 493ZM875 467L901 477 884 471 863 482 858 491 833 505 847 488ZM905 424L893 438 862 453 889 444 898 441 905 436 913 441ZM1158 478L1130 489 1104 490 1054 512 1101 498 1127 498Z"/>
+          <path fill="url(#range)" d="M684 628L814 553 879 539 926 517 977 520 1011 504 1058 495 1075 479 1098 485 1128 477 1143 466 1151 451 1173 437 1193 410 1200 411 1229 378 1248 393 1256 388 1273 393 1306 365 1324 356 1337 336 1350 338 1381 306 1403 343 1410 341 1429 358 1454 354 1478 369 1490 366 1508 376 1535 344 1546 342 1564 324 1588 336 1600 356V648H684Z"/>
+          <path fill="var(--ridge,#d78781)" d="M1381 306L1363 357 1369 352 1346 389 1328 398 1301 432 1277 445 1232 500 1195 509 1143 536 1071 546 992 568 1036 537 1111 519 1123 505 1169 493 1217 460 1259 409 1273 393 1306 365 1324 356 1337 336 1350 338Z M1229 378L1219 419 1194 427 1180 451 1148 466 1151 451 1173 437 1193 410 1200 411Z M1454 354L1462 392 1430 383 1391 400 1429 358Z"/>
+          <path fill="var(--snow,#ffdeac)" opacity="0.95" d="M1381 306L1350 338 1337 336 1324 356 1306 365 1273 393 1256 388 1238 405 1214 440 1160 479 1208 451 1246 417 1302 384 1289 400 1305 396 1284 426 1324 385 1330 367 1348 348 1335 377 1359 353 1362 336ZM1229 378L1200 411 1193 410 1173 437 1151 451 1143 466 1183 441 1196 423 1211 418ZM1454 354L1429 358 1407 386 1428 370 1443 369ZM1564 324L1546 342 1535 344 1508 376 1538 357 1532 370 1550 354ZM1058 495L1075 479 1080 488 1072 485Z"/>
+          <path fill="var(--woods,#4a4c68)" opacity="0.37" d="M1382 324L1377 360 1347 401 1378 381 1394 342ZM1427 366L1398 389 1376 423 1384 417 1344 454 1273 491 1348 465 1395 428ZM1228 396L1220 420 1199 437 1213 430 1189 452ZM1433 399L1462 370 1442 409 1392 454Z"/>
+          <path fill="url(#range)" d="M0 407L56 437 66 428 84 437 118 430 141 407 157 414 163 410 181 428 213 446 260 472 278 470 301 482 329 473 344 481 355 476 392 496 425 507 438 507 465 484 482 487 497 479 544 503 567 507 584 519 609 523 621 532 699 543 748 558 818 567 883 594 918 602 1004 645H0Z"/>
+          <path fill="var(--ridge,#d78781)" d="M141 407L157 414 163 410 181 428 213 446 260 472 278 470 301 482 339 510 306 501 281 476 256 481 209 457 232 483 191 454 167 425 163 434ZM329 473L344 481 355 476 392 496 425 507 438 507 484 540 437 519 413 521 381 504 375 514ZM465 484L482 487 497 479 544 503 567 507 584 519 609 523 621 532 696 543 626 545 570 527 523 524Z"/>
+          <path fill="var(--snow,#ffdeac)" d="M141 407L157 414 163 410 181 428 213 446 185 436 174 425 163 421 161 426ZM329 473L344 481 355 476 375 488 354 483 347 486ZM465 484L482 487 497 479 533 498 497 487 486 496Z"/>
+          <path fill="url(#range)" d="M203 517L241 493 285 516 359 511 373 517 385 515 428 524 461 539 570 550 668 576 752 585 855 617 1073 577 1145 563 1218 526 1253 520 1299 484 1371 481 1475 437 1505 443 1600 381V654H203Z"/>
+          <path fill="url(#timber)" d="M0 457L109 496 151 496 180 510 244 525 294 533 332 547 447 558 542 572 614 598 692 605 807 629 871 642 1053 601 1159 589 1239 562 1306 550 1412 494 1448 491 1475 476 1537 462 1600 420V660H0Z"/>
+          <path fill="url(#lake)" d="M0 643H1600V1000H0Z"/>
+          <path fill="url(#glitter)" opacity="0.79" d="M680 643H1520V958H680Z"/>
+          <path fill="var(--woods,#4a4c68)" opacity="0.34" d="M0 643H934L705 659 872 660 642 678 578 691 364 696 419 712 343 738 114 760H0ZM1600 643H1019L1226 650 1165 655 1250 662 1322 663 1270 669 1489 687 1317 692 1461 711 1398 719 1600 770Z"/>
+          <path fill="var(--woods,#4a4c68)" opacity="0.27" d="M996 770l236-1-78 2ZM349 692l157-1-52 2ZM1207 649l159-1-53 1ZM1349 798l85-1-28 2ZM293 750l146-1-48 2ZM805 825l123-1-41 3ZM309 813l162-1-54 3ZM83 824l49-1-16 2ZM615 829l192-1-64 3ZM864 648l68-1-22 1ZM1373 824l211-1-70 4ZM1541 671l151-1-50 1ZM400 782l166-1-55 2ZM-29 756l251-1-83 3ZM990 722l47-1-15 2ZM770 693l223-1-74 2ZM904 752l45-1-15 2ZM1198 701l149-1-49 2ZM537 866l103-1-34 4ZM635 766l77-1-25 3ZM582 718l221-1-73 2ZM514 823l245-1-81 3ZM558 699l99-1-33 2ZM1321 849l97-1-32 3ZM990 742l212-1-70 2ZM2323 807l282-1-94 3ZM854 808l90-1-30 3ZM-130 818l226-1-75 3ZM833 778l62-1-20 2ZM-428 781l90-1-30 3ZM1268 707l154-1-51 2ZM473 791l96-1-32 3ZM1773 843l55-1-18 3ZM619 777l225-1-75 2ZM-465 873l282-1-94 4ZM1656 873l318-1-106 4ZM1154 684l108-1-36 1ZM-123 850l114-1-38 3ZM825 689l213-1-71 2ZM-129 837l116-1-38 3ZM1447 799l168-1-56 3ZM45 779l131-1-43 2ZM811 708l200-1-66 2ZM842 808l134-1-44 3ZM876 753l69-1-23 3ZM-31 745l238-1-79 2ZM888 822l201-1-67 2ZM611 784l52-1-17 2ZM1436 723l160-1-53 2ZM782 732l157-1-52 2ZM932 662l118-1-39 1ZM970 678l79-1-26 2ZM553 775l174-1-58 2ZM296 713l161-1-53 1ZM121 859l301-1-100 3ZM683 694l163-1-54 2ZM1506 782l38-1-12 2ZM912 736l73-1-24 2ZM995 664l166-1-55 1ZM565 871l136-1-45 5Z"/>
+          <path fill="var(--sky-low,#ffe5a6)" opacity="0.47" d="M814 853l230-1-76 2ZM1222 649l126-1-42 1ZM732 815l227-1-75 3ZM370 788l85-1-28 2ZM666 735l167-1-55 2ZM1163 789l152-1-50 3ZM456 650l146-1-48 1ZM1326 665l162-1-54 1ZM553 672l166-1-55 1ZM1240 767l216-1-72 2ZM1074 646l66-1-22 1ZM941 686l108-1-36 1ZM647 702l80-1-26 1ZM624 675l144-1-48 1ZM831 751l32-1-10 2ZM1412 729l198-1-66 1ZM720 817l57-1-19 2ZM489 665l29-1-9 1ZM432 811l98-1-32 3ZM1316 757l193-1-64 3ZM333 795l41-1-13 3ZM1048 740l97-1-32 2ZM1164 660l29-1-9 1ZM1120 834l79-1-26 3ZM1643 857l53-1-17 4ZM1852 812l152-1-50 4ZM1098 841l56-1-18 3ZM767 857l56-1-18 3ZM1139 840l79-1-26 3ZM1049 814l92-1-30 3ZM416 858l113-1-37 2ZM931 799l181-1-60 2ZM646 770l167-1-55 3ZM691 753l38-1-12 2ZM-45 729l52-1-17 2ZM694 775l198-1-66 2ZM915 745l49-1-16 2ZM371 650l37-1-12 1ZM1027 724l109-1-36 2ZM853 658l59-1-19 1ZM-321 707l83-1-27 2ZM1181 661l64-1-21 1ZM630 674l65-1-21 1ZM1302 720l109-1-36 2ZM142 693l147-1-49 1ZM1268 669l95-1-31 1ZM618 745l196-1-65 2ZM966 754l165-1-55 3ZM1053 762l49-1-16 2ZM1722 769l76-1-25 3ZM145 814l49-1-16 3ZM1378 653l61-1-20 1ZM521 723l63-1-21 2ZM528 818l98-1-32 3ZM395 739l132-1-44 2ZM260 821l140-1-46 4ZM870 657l146-1-48 1ZM1531 779l79-1-26 3Z"/>
+          <path fill="var(--reflection,#ffdb91)" d="M1213 738l53-1-17 2ZM1037 824l124-1-41 3ZM1054 735l75-1-25 2ZM1118 672l29-1-9 1ZM1091 868l30-1-10 4ZM820 829l119-1-39 3ZM1087 648l106-1-35 1ZM972 790l91-1-30 2ZM1066 806l133-1-44 2ZM995 750l76-1-25 2ZM1015 867l126-1-42 3ZM1140 714l93-1-31 2ZM1109 858l68-1-22 3ZM1201 761l50-1-16 2ZM1086 788l133-1-44 3ZM1102 873l148-1-49 3ZM1207 699l25-1-8 1ZM1150 872l102-1-34 5ZM1031 762l155-1-51 3ZM1087 649l113-1-37 1ZM972 702l83-1-27 2ZM1082 652l111-1-37 1ZM1000 799l48-1-16 3ZM1086 816l41-1-13 3ZM1142 659l131-1-43 1ZM971 725l131-1-43 2ZM931 674l109-1-36 1ZM906 797l182-1-60 3ZM1147 787l159-1-53 3ZM1209 700l34-1-11 1ZM1065 817l166-1-55 4ZM1119 776l34-1-11 2ZM959 766l159-1-53 3ZM1037 695l52-1-17 2ZM1004 674l73-1-24 2ZM1055 830l109-1-36 3ZM1148 670l137-1-45 1ZM1010 868l133-1-44 4ZM1054 717l141-1-47 2ZM1039 830l62-1-20 2ZM1066 712l59-1-19 2ZM1234 847l186-1-62 3ZM978 866l52-1-17 4ZM975 770l72-1-24 3ZM1123 823l48-1-16 4ZM1017 717l26-1-8 2ZM956 809l196-1-65 3ZM1034 655l83-1-27 1ZM964 797l152-1-50 3ZM993 723l57-1-19 2ZM1106 755l172-1-57 2ZM1066 662l116-1-38 1ZM1035 801l69-1-23 3ZM1043 788l129-1-43 3ZM1069 875l168-1-56 3ZM940 843l117-1-39 3ZM1081 788l161-1-53 3ZM951 789l151-1-50 3ZM1006 762l85-1-28 2ZM1047 874l67-1-22 4ZM1119 658l55-1-18 1ZM1058 888l62-1-20 4ZM1050 716l120-1-40 2ZM949 746l56-1-18 2ZM1083 679l125-1-41 2ZM1051 722l44-1-14 2ZM978 728l61-1-20 2ZM1122 693l99-1-33 1ZM1122 866l81-1-27 3ZM1034 857l100-1-33 4ZM1026 822l57-1-19 3ZM1118 787l34-1-11 3ZM1015 729l64-1-21 2ZM1006 761l157-1-52 2Z"/>
+          <path fill="var(--sun,#fffbdc)" opacity="0.87" d="M1039 834l95-1-31 3ZM1074 662l50-1-16 1ZM1096 688l88-1-29 2ZM1039 735l112-1-37 2ZM1163 698l18-1-6 2ZM1059 756l100-1-33 2ZM1004 838l158-1-52 3ZM963 843l158-1-52 3ZM1058 790l141-1-47 3ZM1048 677l56-1-18 1ZM1101 677l68-1-22 1ZM1120 843l40-1-13 2ZM1063 798l101-1-33 2ZM1069 651l67-1-22 1ZM1027 715l126-1-42 1ZM1091 713l18-1-6 2ZM1063 697l80-1-26 1ZM1061 812l71-1-23 2ZM1088 738l83-1-27 3ZM1121 825l35-1-11 3ZM1006 684l110-1-36 1ZM1036 824l102-1-34 3ZM1085 755l73-1-24 3ZM1042 794l98-1-32 3ZM1036 698l63-1-21 1ZM1026 852l111-1-37 3ZM1123 687l16-1-5 1ZM1039 836l85-1-28 2ZM1054 720l52-1-17 1ZM1061 853l150-1-50 3ZM1150 788l113-1-37 2ZM1091 797l45-1-15 3ZM1019 686l68-1-22 1ZM1130 816l30-1-10 3ZM1063 832l74-1-24 2ZM1080 656l69-1-23 1ZM1101 853l30-1-10 3ZM1123 692l69-1-23 2ZM1111 677l114-1-38 1ZM1040 754l141-1-47 2ZM1054 717l44-1-14 2ZM1078 837l55-1-18 3ZM1112 749l58-1-19 2ZM1046 822l126-1-42 3ZM1033 774l109-1-36 3ZM1048 770l130-1-43 3ZM1087 798l94-1-31 3ZM1013 730l112-1-37 2ZM1092 765l63-1-21 2ZM1053 763l99-1-33 2ZM1142 828l41-1-13 3ZM1083 794l104-1-34 2ZM975 852l172-1-57 3ZM1018 787l24-1-8 3Z"/>
+        <g fill="var(--woods,#4a4c68)">
+          <path d="M0 478L137 515 223 553 417 582 529 602 582 617 819 645 871 652 783 656 536 655 580 661 423 670H0ZM1600 492L1474 521 1371 571 1281 592 1209 618 1068 640 1033 645 1543 650 1600 658Z"/>
+          <use href="#trees" transform="translate(202 556) rotate(9) scale(1 .65)"/>
+          <use href="#trees" transform="translate(400 585) rotate(11) scale(1 .65)"/>
+          <use href="#trees" transform="translate(580 619) rotate(7) scale(1 .65)"/>
+          <use href="#trees" transform="translate(1053 644) rotate(-9) scale(1 .65)"/>
+          <use href="#trees" transform="translate(1275 597) rotate(-12) scale(1 .65)"/>
+          <use href="#trees" transform="translate(1450 544) rotate(-15) scale(1 .65)"/>
+        </g>
+        <g fill="var(--pine,#23384d)">
+          <path d="M0 541L73 554 156 569 230 598 276 619 359 635 420 644 459 659 557 665 637 679 397 686 249 681 222 690H0ZM1600 517L1493 551 1456 568 1414 598 1360 620 1291 635 1222 642 1199 651 1169 657 1379 657 1298 665 1600 672Z"/>
+          <use href="#trees" transform="translate(0 555) rotate(10) scale(1 1.5)"/>
+          <use href="#trees" transform="translate(153 573) rotate(15) scale(1 1.3)"/>
+          <use href="#trees" transform="translate(371 646) rotate(8) scale(1 0.87)"/>
+          <use href="#trees" transform="translate(1184 659) rotate(-9) scale(1 0.78)"/>
+          <use href="#trees" transform="translate(1400 608) rotate(-21) scale(1 1.35)"/>
+          <use href="#grove" transform="translate(16 563) scale(1.23)"/>
+          <use href="#grove" transform="translate(138 592) scale(1.22)"/>
+          <use href="#grove" transform="translate(239 623) scale(0.84)"/>
+          <use href="#grove" transform="translate(319 642) scale(0.73)"/>
+          <use href="#grove" transform="translate(424 666) scale(0.53)"/>
+          <use href="#grove" transform="translate(491 672) scale(0.4)"/>
+          <use href="#grove" transform="translate(1253 648) scale(0.46)"/>
+          <use href="#grove" transform="translate(1312 644) scale(0.52)"/>
+          <use href="#grove" transform="translate(1392 622) scale(0.64)"/>
+          <use href="#grove" transform="translate(1455 580) scale(1.17)"/>
+          <use href="#grove" transform="translate(1551 566) scale(1.41)"/>
+        </g>
+          <path fill="var(--pine,#23384d)" opacity="0.49" d="M0 679L486 684 298 696 530 699 321 714 386 721 0 798ZM1600 659H1219L1396 666 1351 670 1440 681 1366 686 1600 705Z"/>
+        <g transform="translate(1207 756)">
+          <path fill="var(--pine,#23384d)" opacity="0.57" d="M-42 0L48-3 36 2 11 3 22 6-24 6-13 4Z M-28 9H28L12 13-20 11Z M-13 16H21L9 19 23 22-25 20Z M-19 28L14 27 8 30Z M-12 36L9 35-5 39Z"/>
+          <path fill="var(--sun,#fffbdc)" opacity="0.86" d="M-55-2L-7-4 12-2 58-5 23-1 34 1H-33ZM-23 14L4 11 12 13ZM-16 24L3 22 26 24-2 26ZM-16 32L5 31 21 34ZM-9 43L7 41 4 44Z"/>
+          <path fill="var(--ink,#101f32)" d="M-39-9Q-10-5 36-11L27-1Q5 3-27 0ZM3-7H5V-91H3Z"/>
+          <path fill="var(--sun,#fffbdc)" d="M1-83Q-24-51-33-14L1-19Z"/>
+          <path fill="var(--snow,#ffdeac)" d="M1-83Q-17-43-17-17L1-19Z"/>
+          <path fill="var(--cloud,#fff0cc)" d="M8-73L35-15 8-19Q12-39 8-73"/>
+          <path fill="var(--cloud-shadow,#ef8882)" d="M5-91L20-88 5-84Z"/>
+        </g>
+          <path fill="url(#deep)" d="M0 734H1600V1000H0Z"/>
+        <g fill="var(--pine,#23384d)">
+          <path d="M0 597L136 675 295 738 416 769 502 800 629 832 603 848 373 864 298 853 0 855ZM1600 619L1503 696 1455 736 1366 765 1320 792 1277 802 1258 811 1215 818 1368 821 1313 828 1600 861Z"/>
+          <use href="#grove" transform="translate(2 678) scale(2.1)"/>
+          <use href="#grove" transform="translate(132 728) scale(1.8)"/>
+          <use href="#grove" transform="translate(245 771) scale(1.5)"/>
+          <use href="#grove" transform="translate(364 806) scale(1.2)"/>
+          <use href="#grove" transform="translate(469 827) scale(0.8)"/>
+          <use href="#grove" transform="translate(549 838) scale(0.54)"/>
+          <use href="#grove" transform="translate(1278 812) scale(0.7)"/>
+          <use href="#grove" transform="translate(1342 796) scale(1.03)"/>
+          <use href="#grove" transform="translate(1416 774) scale(1.21)"/>
+          <use href="#grove" transform="translate(1476 732) scale(1.56)"/>
+          <use href="#grove" transform="translate(1556 706) scale(2.43)"/>
+        </g>
+        <g fill="var(--ink,#101f32)">
+          <path d="M0 663L93 685 193 688 357 753 459 819 556 847 642 879 742 913 884 944 991 928 1107 914 1215 875 1305 831 1361 811 1422 787 1600 748V1000H0Z"/>
+          <use href="#grove" transform="translate(14 728) scale(3.98)"/>
+          <use href="#grove" transform="translate(105 770) scale(2.77)"/>
+          <use href="#grove" transform="translate(209 802) scale(2.29)"/>
+          <use href="#grove" transform="translate(300 828) scale(1.73)"/>
+          <use href="#grove" transform="translate(398 864) scale(1.49)"/>
+          <use href="#grove" transform="translate(464 879) scale(1.98)"/>
+          <use href="#grove" transform="translate(567 910) scale(1.15)"/>
+          <use href="#grove" transform="translate(675 936) scale(0.92)"/>
+          <use href="#grove" transform="translate(768 937) scale(0.6)"/>
+          <use href="#grove" transform="translate(818 950) scale(0.69)"/>
+          <use href="#grove" transform="translate(929 961) scale(0.94)"/>
+          <use href="#grove" transform="translate(999 959) scale(1.22)"/>
+          <use href="#grove" transform="translate(1110 925) scale(1.45)"/>
+          <use href="#grove" transform="translate(1219 892) scale(1.55)"/>
+          <use href="#grove" transform="translate(1317 848) scale(2.02)"/>
+          <use href="#grove" transform="translate(1435 839) scale(2.87)"/>
+          <use href="#grove" transform="translate(1547 800) scale(3.83)"/>
+          <use href="#fir" transform="translate(28 697) scale(2.76)"/>
+          <use href="#fir" transform="translate(89 715) scale(2.04)"/>
+          <use href="#fir" transform="translate(122 753) scale(2.75)"/>
+          <use href="#fir" transform="translate(246 806) scale(1.88)"/>
+          <use href="#fir" transform="translate(286 820) scale(1.39)"/>
+          <use href="#fir" transform="translate(390 870) scale(1.98)"/>
+          <use href="#fir" transform="translate(504 872) scale(1.37)"/>
+          <use href="#fir" transform="translate(1312 866) scale(1.8)"/>
+          <use href="#fir" transform="translate(1456 831) scale(2.57)"/>
+          <use href="#fir" transform="translate(1522 785) scale(2.8)"/>
+          <use href="#fir" transform="translate(1598 826) scale(4)"/>
+        </g>
+      </svg>
+    </div>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 44 32" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 23 16 4l11 15m-6 4L31 10l11 13M4 28h36M10 13l6 2 4-3"/>
+          <circle cx="26" cy="5" r="3" fill="currentColor" stroke="none"/>
+        </svg>
+        山湖之间
+      </div>
+      <a class="source" href="https://github.com/Jeinse/web" target="_blank" rel="noopener noreferrer">
+        <svg width="19" height="19" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+          <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.65 7.65 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+        </svg>
+        查看源码
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg>
+      </a>
+    </header>
+    <main aria-live="polite" aria-atomic="true">
+      <p class="eyebrow" lang="en">GOLDEN HOUR</p>
+      <h1>落日余晖</h1>
+      <p id="verse">一叶白帆，划过满湖碎金。</p>
+    </main>
+    <footer>
+      <div class="picker" role="group" aria-label="切换时段">
+        <button data-scene="morning" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v2.3m0 16.4v2.3M1.5 12h2.3m16.4 0h2.3M4.6 4.6l1.6 1.6m11.6 11.6 1.6 1.6M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/>
+          </svg>晨曦
+        </button>
+        <button data-scene="sunset" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M6.5 15a5.5 5.5 0 0 1 11 0M2 15h20M5 19h14M9 22h6M12 4v2M4.2 7.2l1.6 1.6M18.2 8.8l1.6-1.6"/>
+          </svg>落日
+        </button>
+        <button data-scene="night" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.8 14.6A9.3 9.3 0 0 1 9.4 3.1a9.3 9.3 0 1 0 11.4 11.5Z"/><path d="m17 2 .9 3.1L21 6l-3.1.9L17 10l-.9-3.1L13 6l3.1-.9Z" fill="currentColor" stroke="none"/>
+          </svg>星夜
+        </button>
+      </div>
+      <button id="save" aria-label="下载壁纸" title="下载壁纸（3200 × 2000 PNG）">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>
+        </svg>
+        <span>下载壁纸</span>
+      </button>
+      <span id="status" role="status"></span>
+    </footer>
+  </div>
+  <script>
+    const scenes = {
+      morning: ['晨光初照', 'FIRST LIGHT', '薄雾散去，山林醒在微风里。'],
+      sunset: ['落日余晖', 'GOLDEN HOUR', '一叶白帆，划过满湖碎金。'],
+      night: ['星夜如梦', 'STARRY NIGHT', '月光落在船头，星河铺满湖面。']
+    };
+    const buttons = document.querySelectorAll('[data-scene]');
+    const heading = document.querySelector('h1');
+    const picture = document.querySelector('.landscape svg');
+    const save = document.querySelector('#save');
+    const message = document.querySelector('#status');
+
+    function showScene(time) {
+      const [title, caption, verse] = scenes[time];
+      document.body.dataset.time = time;
+      heading.textContent = title;
+      document.querySelector('.eyebrow').textContent = caption;
+      document.querySelector('#verse').textContent = verse;
+      for (const button of buttons) {
+        button.setAttribute('aria-pressed', button.dataset.scene === time);
+      }
+      message.textContent = '';
+    }
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        const time = button.dataset.scene;
+        if (document.body.dataset.time === time) return;
+        if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          document.startViewTransition(() => showScene(time));
+        } else {
+          showScene(time);
+        }
+      });
+    }
+
+    // 仅导出风景。将当前配色写入副本，便于浏览器独立绘制 SVG。
+    save.addEventListener('click', async () => {
+      save.disabled = true;
+      message.textContent = '';
+      const name = heading.textContent;
+      try {
+        const copy = picture.cloneNode(true);
+        copy.setAttribute('width', 3200);
+        copy.setAttribute('height', 2000);
+        const colors = getComputedStyle(picture);
+        const svg = new XMLSerializer().serializeToString(copy).replace(
+          /var\((--[\w-]+),([^)]+)\)/g, (_, key, fallback) => colors.getPropertyValue(key).trim() || fallback
+        );
+        const img = new Image();
+        img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 3200;
+        canvas.height = 2000;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        const link = document.createElement('a');
+        link.download = '山湖之间-' + name + '.png';
+        const png = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        link.href = URL.createObjectURL(png);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      } catch {
+        message.textContent = '生成壁纸失败，请刷新后重试。';
+      } finally {
+        save.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
