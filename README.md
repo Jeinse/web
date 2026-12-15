@@ -95,6 +95,8 @@ node tests/peer.cjs http://127.0.0.1:4173/ boss
 
 Vite 以 app 为源目录，使用相对路径，产物位于 dist。静态站点不需要游戏后端。
 
+当前仓库仍开启 main 根目录发布，同时运行自定义 Actions。两个流程均已成功发布同一版游戏。保持这一设置时，请每次改动游戏源文件后都运行 `npm run publish:static` 并一并提交根目录产物，避免两条流程先后发布不同版本。具有 Pages 管理权限的维护者可以在设置中只保留 GitHub Actions。
+
 - 在仓库设置的 Pages 页面选择 GitHub Actions。`.github/workflows/pages.yml` 在 main 推送和手动运行时安装依赖、测试、构建、检查隐私并发布 dist。工作流需要 Pages 写入权限与 OIDC 身份令牌。
 - 使用分支发布时，在本机执行 `npm run publish:static`，这会更新根目录的 index.html、pack、图标与字体。检查差异和隐私后连同 .nojekyll 一起提交，Pages 来源选择 main 的根目录。不要直接修改压缩文件。
 - 发布后用无痕窗口检查首页、图鉴、手机横屏、人机结算和两人对战。确认新旧版本没有混用缓存。

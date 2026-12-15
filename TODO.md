@@ -13,10 +13,13 @@
 
 ## 已执行
 
-- [x] npm ci、npm test、npm run publish:static、npm run check:privacy。12 组逻辑测试覆盖全角色、站位、追打与上限、状态与冲突、胜负、跨权拒绝、损坏快照、AI 和同种子复现等。
+- [x] npm ci、npm test、npm run publish:static、npm run check:privacy。13 组逻辑测试覆盖全角色、站位、追打与上限、状态与冲突、胜负、跨权拒绝、损坏快照、协议与角色版本不匹配、AI 和同种子复现等。
 - [x] 桌面 Chromium 在 /web/ 子路径拖动换位、替换、手动奥义、切换自动及三倍速，回放对比胜负与八人伤害和治疗。
 - [x] Chromium 触控模拟使用 390×844 竖屏和 844×390 横屏，检查图鉴、试炼入口、布阵、指令、战斗和录像。
 - [x] 两个 Chromium 进程通过公共信令与测试 TURN 完成聊天、准备、对战、中断实际数据连接、恢复、结算、回房。双方 84 步数据一致。双人合战另一次 55 步数据一致。测试中继及凭据不随项目发布。
+- [x] 已在 [GitHub Pages](https://jeinse.github.io/web/) 逐字节核对 13 个静态文件，全部返回 HTTP 200。通过正式网址再次完成移动触控流程和双浏览器断线重连对局，两端均执行 83 步，胜方与校验摘要一致。
+- [x] 验证 [自定义构建和发布](https://github.com/Jeinse/web/actions/runs/49536285372) 及 [原分支发布](https://github.com/Jeinse/web/actions/runs/49536279364)。当前授权不能更改 Pages 来源，两个流程并存。
+- [x] 单独使用虚构输入验证名单去重、指定首字母、自动生成、复核结果复用和乱序导出。
 
 ## 尚需外部设备或网络验收
 
