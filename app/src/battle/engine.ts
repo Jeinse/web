@@ -1,5 +1,5 @@
 import { advantage, chains, copy, rand, rules as R, hash } from '../core/config'
-import { cast, validTeam, type Team } from '../characters'
+import { cast, validTeam, positionRank, formationSpeed, type Team } from '../characters'
 import { isBad, isControl, control, type Status, type Buff } from '../effects/status'
 import type { Aim, Effect, Trigger } from '../skills/definitions'
 export type Side = 0 | 1
@@ -25,7 +25,32 @@ export type Unit = {
 }
 export type Command = { actor: number; target: number }
 export type Orders = [Command | null, Command | null]
+export type Cue =
+  | '普攻'
+  | '奥义'
+  | '追打'
+  | '阵亡'
+  | '消散'
+  | '复活'
+  | '反击'
+  | '追加'
+  | '打断'
+  | '跳过'
+  | '回合结束'
+  | '余效'
+  | '遗技'
+  | '濒危'
+  | '回合开始'
 export type Event = {
+  cue?: Cue
+  status?: Status
+  value?: Buff
+  visual?: '吸收' | '闪避' | '替身' | '召唤' | '净化' | '驱散' | '状态'
+  hp?: number
+  shield?: number
+  input?: number
+  output?: number
+  energy?: number
   text: string
   actor?: number
   to?: number
@@ -35,6 +60,7 @@ export type Event = {
   art?: boolean
 }
 export type Battle = {
+  legacyOrder?: boolean
   seed: number
   rng: number
   turn: number
@@ -108,13 +134,23 @@ const enemy = (u: Unit) => (1 - u.side) as Side
 const log = (s: Battle, text: string, a?: Unit, t?: Unit, data: Partial<Event> = {}) =>
   s.events.push({ text, actor: a?.uid, to: t?.uid, ...data })
 export const speed = (u: Unit) =>
-  cast[u.id].spd + R.rowSpeed[u.pos % 3] + (u.buffs.迅捷 ? 35 : 0) - (u.buffs.迟缓 ? 35 : 0)
+  formationSpeed(u.id, u.pos) + (u.buffs.迅捷 ? 35 : 0) - (u.buffs.迟缓 ? 35 : 0)
 function priority(s: Battle, a: Unit, b: Unit) {
   return (
     speed(b) - speed(a) ||
     (a.pos % 3) - (b.pos % 3) ||
     (a.side === b.side ? a.pos - b.pos : a.side === (s.seed + s.round) % 2 ? -1 : 1)
   )
+}
+// 行动位由开局阵型决定，不因队友阵亡而重新编号。召唤物接在主将之后。
+export const rank = (s: Battle, u: Unit) => (u.summon ? 5 : positionRank(s.teams[u.side], u.pos))
+export function actionOrder(s: Battle, a: Unit, b: Unit) {
+  return (s.legacyOrder ? 0 : rank(s, a) - rank(s, b)) || priority(s, a, b)
+}
+export function castOrder(s: Battle, a: Command, b: Command) {
+  const u = s.units[a.actor],
+    v = s.units[b.actor]
+  return cast[v.id].arc.priority - cast[u.id].arc.priority || actionOrder(s, u, v)
 }
 export function sorted(s: Battle, units: Unit[]) {
   return [...units].sort((a, b) => priority(s, a, b))
@@ -185,13 +221,15 @@ function heal(s: Battle, u: Unit, t: Unit, n: number) {
   if (value <= 0) return
   t.hp += value
   u.heal += value
-  log(s, name(t) + ' 回复 ' + value, u, t, { amount: -value })
+  log(s, name(t) + ' 回复 ' + value, u, t, { amount: -value, hp: t.hp })
 }
 function passive(s: Battle, u: Unit, trigger: Trigger, target?: Unit) {
   if (u.buffs.封印 || u.summon || (!u.hp && trigger !== '阵亡')) return
   for (const p of cast[u.id].passives)
     if (p.trigger === trigger) {
-      log(s, name(u) + ' · ' + p.name, u)
+      log(s, name(u) + ' · ' + p.name, u, undefined, {
+        cue: trigger === '阵亡' ? '遗技' : trigger === '濒危' ? '濒危' : undefined,
+      })
       effects(s, u, target || front(s, u), p.fx)
     }
 }
@@ -204,22 +242,27 @@ function loss(s: Battle, u: Unit, t: Unit, n: number, pierce = false, crit = fal
     t.buffs.护盾.value -= absorb
     if (!t.buffs.护盾.value) delete t.buffs.护盾
     if (!hit) {
-      log(s, name(t) + ' 护盾吸收', u, t)
+      log(s, name(t) + ' 护盾吸收', u, t, { visual: '吸收', shield: t.buffs.护盾?.value || 0 })
       return
     }
   }
   hit = Math.min(hit, t.hp)
   t.hp -= hit
   if (u.side !== t.side) u.damage += hit
-  log(s, (crit ? '暴击 · ' : '') + name(t) + ' −' + hit, u, t, { amount: hit, crit })
+  log(s, (crit ? '暴击 · ' : '') + name(t) + ' −' + hit, u, t, {
+    amount: hit,
+    crit,
+    hp: t.hp,
+    shield: t.buffs.护盾?.value || 0,
+  })
   if (!t.hp) {
     if (t.buffs.复活 && !t.revived && !t.summon) {
       t.revived = true
       t.buffs = {}
       t.hp = Math.round(t.max * 0.3)
-      log(s, name(t) + ' 复活', t, t, { amount: -t.hp })
+      log(s, name(t) + ' 复活', t, t, { cue: '复活', amount: -t.hp, hp: t.hp })
     } else {
-      log(s, name(t) + ' 退场', t)
+      log(s, name(t) + ' 阵亡', t, t, { cue: '阵亡', hp: 0 })
       passive(s, t, '阵亡')
     }
   } else if (!t.low && t.hp / t.max <= R.lowHP) {
@@ -230,7 +273,7 @@ function loss(s: Battle, u: Unit, t: Unit, n: number, pierce = false, crit = fal
 function strike(s: Battle, u: Unit, t: Unit, power: number, basic = false) {
   if (!t.hp) return false
   if (t.buffs.替身 || (t.buffs.闪避 && rand(s) < 0.25)) {
-    log(s, name(t) + (t.buffs.替身 ? ' 替身' : ' 闪避'), u, t)
+    log(s, name(t) + (t.buffs.替身 ? ' 替身' : ' 闪避'), u, t, { visual: t.buffs.替身 ? '替身' : '闪避' })
     delete t.buffs.替身
     return false
   }
@@ -257,7 +300,7 @@ function strike(s: Battle, u: Unit, t: Unit, power: number, basic = false) {
   loss(s, u, t, Math.max(R.minDamage, dmg), false, crit)
   if (basic && t.hp && t.buffs.反击 && !t.counter && !t.buffs.麻痹 && !t.buffs.定身) {
     t.counter = true
-    log(s, name(t) + ' 反击', t)
+    log(s, name(t) + ' 反击', t, u, { cue: '反击' })
     strike(s, t, u, 0.96)
   }
   return true
@@ -283,7 +326,7 @@ function summon(s: Battle, u: Unit, kind: string) {
   }
   s.units.push(v)
   s.order.push(v.uid)
-  log(s, name(u) + ' 唤出' + name(v), u, v)
+  log(s, name(u) + ' 唤出' + name(v), u, v, { visual: '召唤', hp: v.hp })
 }
 function targets(s: Battle, u: Unit, t: Unit | undefined, a: Aim) {
   const friends = alive(s, u.side),
@@ -322,7 +365,7 @@ export function effects(s: Battle, u: Unit, t: Unit | undefined, fx: Effect[]) {
       switch (k) {
         case '追加普攻':
           if (u.hp && v.hp) {
-            log(s, name(u) + ' 追加普攻', u, v)
+            log(s, name(u) + ' 追加普攻', u, v, { cue: '追加' })
             strike(s, u, v, cast[u.id].normal * f.n, true)
           }
           break
@@ -350,6 +393,7 @@ export function effects(s: Battle, u: Unit, t: Unit | undefined, fx: Effect[]) {
         case '驱散':
           for (const key of Object.keys(v.buffs) as Status[])
             if (key !== '清醒' && isBad(key) === (k === '净化')) delete v.buffs[key]
+          log(s, name(v) + ' · ' + k, u, v, { visual: k })
           break
         case '召唤':
         case '分身':
@@ -359,7 +403,8 @@ export function effects(s: Battle, u: Unit, t: Unit | undefined, fx: Effect[]) {
           s.blocked.push(v.uid)
           break
         default:
-          if (applyStatus(s, v, k, f.n, f.duration)) log(s, name(v) + ' · ' + k, u, v)
+          if (applyStatus(s, v, k, f.n, f.duration))
+            log(s, name(v) + ' · ' + k, u, v, { visual: '状态', status: k, value: { ...v.buffs[k]! } })
       }
     }
   }
@@ -377,6 +422,9 @@ function chase(s: Battle, u: Unit, t: Unit, init: number) {
     const a = cast[v.id]
     v.used++
     log(s, name(v) + ' · ' + a.chase + ' ' + chains[status] + ' → ' + chains[a.output], v, t, {
+      cue: '追打',
+      input: status,
+      output: a.output,
       chain: n + 1,
     })
     if (!strike(s, v, t, a.ratio)) break
@@ -385,22 +433,22 @@ function chase(s: Battle, u: Unit, t: Unit, init: number) {
   }
 }
 export const nextActor = (s: Battle) =>
-  sorted(
-    s,
-    s.order.map((uid) => s.units[uid]).filter((v) => v.hp),
-  )[0]
+  s.order
+    .map((uid) => s.units[uid])
+    .filter((u) => u.hp)
+    .sort((a, b) => actionOrder(s, a, b))[0]
 function normal(s: Battle, u: Unit) {
   const a = cast[u.id],
     b = u.buffs
   s.order = s.order.filter((i) => i !== u.uid)
   if (b.定身 || b.麻痹) {
-    log(s, name(u) + ' 无法普攻', u)
+    log(s, name(u) + ' 无法普攻', u, undefined, { cue: '跳过' })
     return
   }
   const friends = alive(s, u.side).filter((v) => v !== u)
   const t = b.混乱 ? friends[Math.floor(rand(s) * friends.length)] || u : front(s, u)
   if (!t) return
-  log(s, name(u) + ' · ' + a.basic, u, t)
+  log(s, name(u) + ' · ' + a.basic, u, t, { cue: '普攻' })
   const landed = strike(s, u, t, a.normal, true)
   if (!u.hp || !landed || u.summon || b.混乱) return
   passive(s, u, '普攻后', t)
@@ -412,7 +460,7 @@ function ultimate(s: Battle, u: Unit, v: Unit) {
     arc = a.arc
   u.ready = s.round + arc.cd
   energy(s, u.side, -arc.cost)
-  log(s, name(u) + ' · ' + arc.name, u, v, { art: true })
+  log(s, name(u) + ' · ' + arc.name, u, v, { cue: '奥义', art: true, energy: s.energy[u.side] })
   const t = effects(s, u, v, arc.fx)
   if (t?.hp && u.hp) chase(s, u, t, a.start)
 }
@@ -420,7 +468,7 @@ function begin(s: Battle) {
   s.round++
   s.phase = '行动'
   s.energy.forEach((_, i) => energy(s, i as Side, R.regen))
-  log(s, '第 ' + s.round + ' 回合 · 双方回能 ' + R.regen)
+  log(s, '第 ' + s.round + ' 回合 · 双方回能 ' + R.regen, undefined, undefined, { cue: '回合开始' })
   for (const u of sorted(
     s,
     s.units.filter((v) => v.hp),
@@ -433,10 +481,14 @@ function begin(s: Battle) {
   s.order = s.units.filter((v) => v.hp).map((v) => v.uid)
 }
 function settle(s: Battle) {
-  log(s, '第 ' + s.round + ' 回合 · 余效结算')
+  log(s, '第 ' + s.round + ' 回合结束 · 余效结算', undefined, undefined, { cue: '回合结束' })
   for (const v of s.units.filter((u) => u.hp)) {
     const b = v.buffs
     if (control.some((k) => b[k])) v.controlled++
+    if (b.中毒 || b.燃烧 || b.再生)
+      log(s, name(v) + ' · ' + ['中毒', '燃烧', '再生'].filter((x) => b[x as Status]).join('、'), v, v, {
+        cue: '余效',
+      })
     if (b.中毒) loss(s, v, v, v.max * R.buff.毒 * b.中毒.value, true)
     if (b.燃烧) loss(s, v, v, v.max * R.buff.燃烧, true)
     if (b.再生) heal(s, v, v, v.max * R.buff.再生 * (b.燃烧 ? 0.5 : 1))
@@ -446,7 +498,10 @@ function settle(s: Battle) {
         if (isControl(key)) applyStatus(s, v, '清醒', 1, 2)
       }
     }
-    if (v.summon && v.until <= s.round) v.hp = 0
+    if (v.hp && v.summon && v.until <= s.round) {
+      v.hp = 0
+      log(s, name(v) + ' 消散', v, v, { cue: '消散', hp: 0 })
+    }
   }
   s.phase = '开始'
 }
@@ -467,15 +522,21 @@ export function step(s: Battle, orders: Orders = [null, null]) {
   else if (s.phase === '结算') settle(s)
   else {
     const legal = orders.filter((c, i): c is Command => canCast(s, i, c))
-    legal.sort((a, b) => {
-      const u = s.units[a.actor],
-        v = s.units[b.actor]
-      return cast[v.id].arc.priority - cast[u.id].arc.priority || priority(s, u, v)
-    })
+    legal.sort((a, b) => castOrder(s, a, b))
     for (const c of legal) {
       const u = s.units[c.actor]
-      if (s.blocked.includes(c.actor) || !canCast(s, u.side, c)) log(s, name(u) + ' 奥义中断', u)
-      else ultimate(s, u, s.units[c.target])
+      if (s.blocked.includes(c.actor) || !canCast(s, u.side, c)) {
+        const reason = s.blocked.includes(c.actor)
+          ? '遭到截断'
+          : !u.hp
+            ? '施术者阵亡'
+            : !s.units[c.target]?.hp
+              ? '目标失效'
+              : unavailable(s, u) || '状态改变'
+        log(s, name(u) + ' · ' + cast[u.id].arc.name + ' 被打断 · ' + reason, u, s.units[c.target], {
+          cue: '打断',
+        })
+      } else ultimate(s, u, s.units[c.target])
     }
     const u = nextActor(s)
     if (u && front(s, u)) normal(s, u)

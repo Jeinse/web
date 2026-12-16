@@ -40,8 +40,6 @@ export const rules = {
   variantScale: [1, 1, 1, 1, 1, 1, 1],
   normal: [1.04, 0.88, 0.94, 0.68, 0.9, 0.91],
   chase: [0.55, 0.45, 0.53, 0.41, 0.5, 0.48],
-  tick: 1150,
-  onlineTick: 1450,
 }
 export const elements = ['火', '风', '雷', '土', '水']
 export const roles = ['强攻', '防御', '控制', '治疗', '辅助', '连击']

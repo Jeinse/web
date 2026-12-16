@@ -68,7 +68,14 @@ export const cast = names.map((name, id) => {
       '，如今加入了五灵之战。',
   }
 })
-export const version = hash([R, cast])
+// 仅为 1.0 录像还原当时的配置指纹。新时序集中在 battle/timing.ts。
+export const legacyVersion = hash([{ ...R, tick: 1150, onlineTick: 1450 }, cast])
+export const version = hash([legacyVersion, '阵位优先-2'])
+// 以本方朝向为准。先前排，再中、后排，每排由上至下，跳过空格。
+export const cellOrder = (pos: number) => (pos % 3) * 3 + Math.floor(pos / 3)
+export const positionRank = (team: Team, pos: number) =>
+  1 + team.filter((t) => cellOrder(t.pos) < cellOrder(pos)).length
+export const formationSpeed = (id: number, pos: number) => cast[id].spd + R.rowSpeed[pos % 3]
 export type Hero = (typeof cast)[number]
 export type Slot = { id: number; pos: number }
 export type Team = Slot[]

@@ -1,6 +1,7 @@
 import {
   alive,
   canCast,
+  castOrder,
   defaultTarget,
   friendly,
   type Battle,
@@ -92,4 +93,35 @@ export function formation(seed: number, exclude: number[] = [], type = '推荐')
     }
   }
   return out
+}
+
+// 只回应已经公布的招式。优先选能抢在施术者之前生效的直接截断。
+export function counterPlan(s: Battle, side: Side, threat: Command, difficulty: number): Command | null {
+  if (!difficulty || !canCast(s, 1 - side, threat)) return null
+  const available = alive(s, side)
+    .map((u) => ({ actor: u.uid, target: threat.actor }))
+    .filter((c) => canCast(s, side, c) && castOrder(s, c, threat) < 0)
+  const strength = (cmd: Command) => {
+    const fx = cast[s.units[cmd.actor].id].arc.fx
+    if (fx.some((f) => f.kind === '打断')) return 3
+    const v = s.units[threat.actor]
+    if (
+      difficulty === 2 &&
+      fx.some((f) => ['吸能', '减能'].includes(f.kind) && s.energy[v.side] - f.n < cast[v.id].arc.cost)
+    )
+      return 2
+    if (
+      difficulty === 2 &&
+      !v.buffs.清醒 &&
+      !v.buffs.免疫 &&
+      fx.some((f) => ['定身', '沉默'].includes(f.kind) && f.aim === '目标')
+    )
+      return 1
+    return 0
+  }
+  return (
+    available
+      .filter((c) => strength(c) > 0)
+      .sort((a, b) => strength(b) - strength(a) || castOrder(s, a, b))[0] || null
+  )
 }

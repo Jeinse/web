@@ -1,7 +1,7 @@
 import Peer, { type DataConnection } from 'peerjs'
 import { version } from '../characters'
 import { seed } from '../core/config'
-export const protocol = 4
+export const protocol = 5
 export const codePattern = /^[A-Z2-9]{6}$/
 export function newCode() {
   return Array.from({ length: 6 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[seed() % 31]).join('')

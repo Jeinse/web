@@ -1,3 +1,4 @@
+import { planning } from '../app/src/battle/timing'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { coTeam, validRequest, validateSnapshot, validText } from '../app/src/network/protocol'
@@ -10,9 +11,10 @@ test('同队、旧局、跨权、回合过期、快照篡改', () => {
     b = line([5, 4, 0, 1]),
     s = create(a, b, 843)
   step(s)
+  const clock = planning(s, () => true)
   const cmd = { actor: 4, target: 0 },
-    m = { turn: 1, seed: 843, cmd }
-  assert.ok(validRequest(s, m, false))
+    m = { turn: 1, seed: 843, cmd, phase: '决策' }
+  assert.ok(validRequest(s, m, false, clock))
   for (const bad of [
     { ...m, turn: 0 },
     { ...m, seed: 55 },
@@ -20,9 +22,10 @@ test('同队、旧局、跨权、回合过期、快照篡改', () => {
     { ...m, cmd: { actor: 0, target: 4 } },
     { ...m, cmd: { actor: 4, target: 1000 } },
   ])
-    assert.ok(!validRequest(s, bad, false))
+    assert.ok(!validRequest(s, bad, false, clock))
   const snap = {
     state: s,
+    clock,
     checksum: digest(s),
     orders: [[null, null] as Orders],
     pending: [null, cmd] as Orders,

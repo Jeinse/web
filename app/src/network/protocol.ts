@@ -1,10 +1,15 @@
+import { canSubmit, validClock, type Clock } from '../battle/timing'
+import { copy } from '../core/config'
 import { canCast, create, digest, step, type Battle, type Orders } from '../battle/engine'
-import { validTeam, type Team } from '../characters'
-export function validRequest(s: Battle, m: any, coop: boolean) {
+import { cellOrder, validTeam, type Team } from '../characters'
+export function validRequest(s: Battle, m: any, coop: boolean, clock: Clock) {
   return (
     !!m &&
     typeof m === 'object' &&
-    Object.keys(m).length === 3 &&
+    Object.keys(m).length === 4 &&
+    validClock(clock) &&
+    m.phase === clock.phase &&
+    canSubmit(clock, coop ? 0 : 1) &&
     s.phase === '行动' &&
     m.turn === s.turn &&
     m.seed === s.seed &&
@@ -17,6 +22,7 @@ export function validRequest(s: Battle, m: any, coop: boolean) {
 export const validText = (s: unknown): s is string =>
   typeof s === 'string' && s.trim().length > 0 && s.length <= 120
 export type Snapshot = {
+  clock: Clock
   state: Battle
   checksum: string
   orders: Orders[]
@@ -27,10 +33,13 @@ export type Snapshot = {
   done: boolean
   coop: boolean
 }
-export function validateSnapshot(m: Snapshot) {
+export function validateSnapshot(m: Snapshot, before?: (state: Battle) => void) {
   const s = m?.state
   if (
     !s ||
+    s.legacyOrder ||
+    !validClock(m.clock) ||
+    (m.clock.phase !== '演出' && s.phase !== '行动') ||
     !Array.isArray(s.teams) ||
     s.teams.length !== 2 ||
     !s.teams.every(validTeam) ||
@@ -41,6 +50,8 @@ export function validateSnapshot(m: Snapshot) {
     s.turn > 220 ||
     !Array.isArray(m.pending) ||
     m.pending.length !== 2 ||
+    (m.clock.phase === '演出' && m.pending.some(Boolean)) ||
+    (m.clock.phase === '锁定' && !m.pending.some(Boolean)) ||
     ![1, 2, 3].includes(m.speed) ||
     typeof m.done !== 'boolean' ||
     ![m.autos, m.ready].every(
@@ -57,6 +68,7 @@ export function validateSnapshot(m: Snapshot) {
       !cmds.every((cmd, i) => cmd === null || canCast(clean, i, cmd))
     )
       throw Error('不合法的战斗指令')
+    if (before && clean.turn === s.turn - 1) before(copy(clean))
     step(clean, cmds)
   }
   if (
@@ -70,8 +82,9 @@ export function validateSnapshot(m: Snapshot) {
   return clean
 }
 export function coTeam(a: Team, b: Team) {
-  const pair = a.slice(0, 2).map((v) => ({ ...v }))
-  for (const slot of b.slice(0, 2)) {
+  const firstTwo = (team: Team) => [...team].sort((x, y) => cellOrder(x.pos) - cellOrder(y.pos)).slice(0, 2)
+  const pair = firstTwo(a).map((v) => ({ ...v }))
+  for (const slot of firstTwo(b)) {
     if (pair.some((v) => v.id === slot.id)) return null
     const pos = pair.some((v) => v.pos === slot.pos)
       ? [3, 0, 6, 4, 1, 7, 5, 2, 8].find((p) => !pair.some((v) => v.pos === p))!

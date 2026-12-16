@@ -75,7 +75,18 @@ const c = (p, a) =>
     await c(b, 'ready')
     await b.locator('.arena').waitFor()
     console.log('已开战')
-    await c(b, boss ? 'cast:2' : 'cast:4')
+    await c(b, boss ? 'cast:3' : 'cast:4')
+    await a.locator('[data-forecast="' + (boss ? 0 : 1) + '"]').waitFor()
+    if (!boss) {
+      await c(a, 'aim:4')
+      await c(a, 'cast:2')
+      await b.locator('[data-forecast="0"]').waitFor()
+      for (const p of [a, b]) {
+        assert.match(await p.locator('[data-forecast="0"]').innerText(), /先发/)
+        assert.match(await p.locator('[data-forecast="1"]').innerText(), /后发/)
+      }
+    }
+    console.log('双方预告与先发提示已同步')
     await a.waitForTimeout(180)
     await c(a, 'auto')
     await c(b, 'auto')
@@ -91,7 +102,7 @@ const c = (p, a) =>
       )
       console.log('已重新连接')
     }
-    await Promise.all(pages.map((p) => p.locator('.result').waitFor({ timeout: 110000 })))
+    await Promise.all(pages.map((p) => p.locator('.result').waitFor({ timeout: 300000 })))
     const results = await Promise.all(
       pages.map((p) =>
         p.evaluate(() => {

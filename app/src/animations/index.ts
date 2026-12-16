@@ -1,106 +1,461 @@
-import { $ } from '../ui/common'
-import type { Battle } from '../battle/engine'
+import { type Battle, type Event } from '../battle/engine'
 import { cast } from '../characters'
-export function animate(s: Battle, ms: number, reduced: boolean) {
-  const root = $('.arena')
-  if (!root || reduced) return
-  const events = s.events.filter((e) => e.art || e.amount || e.chain)
-  let seq = 0
-  const slice = Math.min(180, (ms * 0.8) / Math.max(1, events.length))
-  const unit = (id?: number) => root.querySelector<HTMLElement>('[data-unit="' + id + '"]')
-  for (const ev of events) {
-    const delay = seq++ * slice
-    const actor = unit(ev.actor),
-      dest = unit(ev.to)
-    if (!actor && !dest) continue
-    const box = (dest || actor)!.getBoundingClientRect()
-    const x = box.x + box.width / 2,
-      y = box.y + box.height / 2
-    function burst(className: string, text: string, left: number, top: number, to: string, duration: number) {
-      const el = document.createElement('div')
-      el.className = className
-      el.textContent = text
-      el.style.left = left + 'px'
-      el.style.top = top + 'px'
-      root.append(el)
-      el.animate(
+import { chains, copy } from '../core/config'
+import { isControl, isBad, type Status } from '../effects/status'
+import { battler, buffsUI } from '../ui/arena'
+import { sequence, motionKind, visualTarget, type Clip, type Timeline } from './timeline'
+
+const glow = ['#ff925a', '#71ffbe', '#cf9aff', '#ffcf73', '#75e0ff']
+const center = (el: Element) => {
+  const box = el.getBoundingClientRect()
+  return { x: box.left + box.width / 2, y: box.top + box.height * 0.56 }
+}
+type Point = { x: number; y: number }
+const move = (x: number, y: number) => 'translate3d(' + x + 'px,' + y + 'px,0)'
+
+// 所有关键帧与血条均读取同一个演出时钟。移动只作用于立绘，不移动九宫格或命中区域。
+export class Presentation {
+  readonly timeline: Timeline
+  readonly view: Battle
+  private index = -1
+  private consumed = 0
+  private playing: { anim: Animation; start: number }[] = []
+  private reduced: boolean
+  constructor(
+    private root: HTMLElement,
+    before: Battle,
+    private after: Battle,
+    reduced: boolean,
+  ) {
+    this.timeline = sequence(after.events)
+    this.view = copy(before)
+    this.reduced = reduced
+  }
+  private unit(id?: number) {
+    return this.root.querySelector<HTMLElement>('[data-unit="' + id + '"]')
+  }
+  private get message() {
+    return this.root.querySelector<HTMLElement>('.actionText')!
+  }
+  private setFlag(el: HTMLElement | undefined | null, css: string, text: string) {
+    if (!el) return
+    el.classList.add(css)
+    el.querySelector('.stateFlag')!.textContent = text
+  }
+  private track(el: HTMLElement, keys: Keyframe[], duration: number, start = 0) {
+    const anim = el.animate(keys, { duration, fill: 'both', easing: 'linear' })
+    anim.pause()
+    this.playing.push({ anim, start })
+  }
+  private fx(cls: string, p: Point, content = '', color = '#ffda8b') {
+    const el = document.createElement('i')
+    el.className = 'sceneFx ' + cls
+    el.textContent = content
+    el.style.left = p.x + 'px'
+    el.style.top = p.y + 'px'
+    el.style.setProperty('--fx', color)
+    this.root.append(el)
+    return el
+  }
+  private float(text: string, p: Point, color: string, start: number, duration: number, style = 'hitText') {
+    const el = this.fx(style, p, text, color)
+    this.track(
+      el,
+      [
+        { opacity: 0, transform: 'translate(-50%,-35%) scale(.72)' },
+        { opacity: 1, offset: 0.18, transform: 'translate(-50%,-66%) scale(1.12)' },
+        { opacity: 1, offset: 0.65, transform: 'translate(-50%,-90%)' },
+        { opacity: 0, transform: 'translate(-50%,-140%)' },
+      ],
+      duration,
+      start,
+    )
+  }
+  private impact(p: Point, color: string, offset: number, critical = false, healing = false, area = false) {
+    if (this.reduced) return
+    const radius = area ? 2.45 : critical ? 1.8 : 1.22
+    this.track(
+      this.fx('shock', p, '', color),
+      [
+        { opacity: 0, transform: 'translate(-50%,-50%) scale(.1)' },
+        { opacity: 1, offset: 0.15 },
+        { opacity: 0, transform: 'translate(-50%,-50%) scale(' + radius + ')' },
+      ],
+      360,
+      offset,
+    )
+    if (!healing)
+      this.track(
+        this.fx('cut', p, '', color),
         [
-          { opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' },
-          { opacity: 1, offset: 0.2, transform: 'translate(-50%,-50%) scale(1.1)' },
-          { opacity: 1, offset: 0.63 },
-          { opacity: 0, transform: to },
+          { opacity: 0.2, transform: 'translate(-50%,-50%) rotate(-36deg) scaleX(.04)' },
+          { opacity: 1, offset: 0.34 },
+          { opacity: 0, transform: 'translate(-50%,-50%) rotate(-36deg) scaleX(1.27)' },
         ],
-        { delay, duration, fill: 'both' },
+        260,
+        offset,
+      )
+    const count = critical ? 10 : 6
+    for (let j = 0; j < count; j++) {
+      const angle = (2 * Math.PI * j) / count
+      const particle = this.fx(healing ? 'star' : 'fleck', p, healing ? '+' : '', color)
+      this.track(
+        particle,
+        [
+          { opacity: 0, transform: 'none' },
+          { opacity: 1, offset: 0.1 },
+          {
+            opacity: 0,
+            transform:
+              move(Math.sin(angle) * 46, healing ? -30 - j * 10 : Math.cos(angle) * 39) + ' rotate(120deg)',
+          },
+        ],
+        435,
+        offset,
       )
     }
-    if (ev.art || ev.chain) {
-      burst(
-        'spell',
-        ev.chain ? ev.chain + ' 连击' : cast[s.units[ev.actor!].id].arc.name,
-        innerWidth * 0.5,
-        innerHeight * (ev.chain ? 0.55 : 0.28),
-        'translate(-50%,-100%)',
-        Math.min(ms * 0.75, 680),
+  }
+  private lunge(actor: HTMLElement, dest: HTMLElement, c: Clip, color: string) {
+    const from = center(actor),
+      to = center(dest),
+      dx = to.x - from.x,
+      dy = to.y - from.y
+    const reach = Math.max(0.55, 1 - Math.min(58, dest.offsetWidth * 0.32) / Math.max(1, Math.hypot(dx, dy)))
+    const sign = Math.sign(dx) || 1
+    const sprite = actor.querySelector<HTMLElement>('.sprite')!
+    const k = [
+      { transform: 'none', filter: 'brightness(1)' },
+      {
+        offset: 0.22,
+        transform: move(-dx * 0.065, -dy * 0.065 + 3) + ' scale(.96) rotate(' + -6 * sign + 'deg)',
+        filter: 'brightness(1.23)',
+        easing: 'cubic-bezier(.6,.02,.9,.6)',
+      },
+      {
+        offset: c.contact / c.duration,
+        transform: move(dx * reach, dy * reach) + ' scale(1.11) rotate(' + sign * 7 + 'deg)',
+        filter: 'brightness(1.38) drop-shadow(0 0 7px ' + color + ')',
+      },
+      {
+        offset: c.contact / c.duration + 0.075,
+        transform: move(dx * reach, dy * reach) + ' scale(1.09) rotate(' + sign * 4 + 'deg)',
+        easing: 'cubic-bezier(.15,.7,.24,.96)',
+      },
+      { offset: 0.86, transform: move(-dx * 0.014, -dy * 0.014) + ' scale(.98)', filter: 'brightness(1)' },
+      { transform: 'none' },
+    ]
+    this.track(sprite, k, c.duration)
+    if (!this.reduced) {
+      const echo = sprite.cloneNode(true) as HTMLElement
+      echo.classList.add('echo')
+      actor.append(echo)
+      this.track(
+        echo,
+        [
+          { opacity: 0, transform: 'none' },
+          { opacity: 0.36, offset: 0.22, transform: move(dx * 0.1, dy * 0.1) },
+          { opacity: 0, transform: move(dx * reach, dy * reach) },
+        ],
+        c.contact * 0.64,
+        c.contact * 0.57,
       )
     }
-    if (ev.amount) {
-      if (actor && ev.amount > 0) {
-        const a = actor.getBoundingClientRect(),
-          dx = x - a.x - a.width / 2,
-          dy = y - a.y - a.height / 2
-        actor.animate(
+  }
+  private cast(actor: HTMLElement, dest: HTMLElement, c: Clip, color: string) {
+    const a = center(actor),
+      b = center(dest),
+      dx = b.x - a.x,
+      dy = b.y - a.y
+    const sprite = actor.querySelector<HTMLElement>('.sprite')!
+    this.track(
+      sprite,
+      [
+        { transform: 'none' },
+        {
+          transform: 'translateY(-11%) scale(1.09)',
+          filter: 'brightness(1.22) drop-shadow(0 0 9px ' + color + ')',
+          offset: 0.29,
+        },
+        { transform: 'translateY(-4%)', offset: 0.58 },
+        { transform: 'none' },
+      ],
+      c.duration,
+    )
+    this.track(
+      this.fx('sigil', a, '', color),
+      [
+        { opacity: 0, transform: 'translate(-50%,-50%) scale(.1)' },
+        { opacity: 0.9, offset: 0.65 },
+        { opacity: 0, transform: 'translate(-50%,-50%) scale(1.3) rotate(135deg)' },
+      ],
+      c.contact,
+    )
+    if (actor === dest) return
+    const dir = ' rotate(' + Math.atan2(dy, dx) + 'rad)'
+    this.track(
+      this.fx('bolt', a, '', color),
+      [
+        { opacity: 0, transform: move(0, 0) + dir + ' scale(.1)' },
+        { opacity: 1, offset: 0.22 },
+        { opacity: 1, offset: 0.93 },
+        { opacity: 0, transform: move(dx, dy) + dir + ' scale(1.1)' },
+      ],
+      c.contact * 0.6,
+      c.contact * 0.4,
+    )
+  }
+  private start(c: Clip) {
+    const e = c.lead,
+      kind = motionKind(c, this.after),
+      actor = this.unit(e.actor),
+      dest = this.unit(visualTarget(c)),
+      u = this.after.units[e.actor ?? -1]
+    const color = kind === '治疗' ? '#61ffb2' : u ? glow[cast[u.id].el] : '#ffe9a6'
+    if (u && (c.cue === '奥义' || c.cue === '打断')) {
+      const flag = this.root.querySelector<HTMLElement>('[data-forecast="' + u.side + '"] .outcome')
+      if (flag) {
+        flag.textContent = c.cue === '奥义' ? '释放成功' : '已打断'
+        flag.classList.add(c.cue === '奥义' ? 'success' : 'failure')
+      }
+      actor?.classList.remove('preparing')
+    }
+    this.root.dataset.cue = c.cue
+    this.root.dataset.motion = kind
+    this.root.dataset.actor = String(e.actor ?? '')
+    this.message.textContent =
+      (e.chain
+        ? e.chain + ' 连 · '
+        : c.cue === '奥义'
+          ? '释放成功 · '
+          : c.cue === '遗技'
+            ? '阵亡被动 · '
+            : c.cue === '普攻'
+              ? '普攻 · '
+              : '') + e.text
+    const display = this.root.querySelector<HTMLElement>('.upNext')!
+    display.textContent = e.chain ? '第 ' + (e.chain - 1) + ' 段追打' : c.cue
+    if (c.cue === '回合结束') {
+      this.float(
+        '第 ' + this.after.round + ' 回合结束',
+        { x: innerWidth * 0.5, y: innerHeight * 0.46 },
+        '#ffdf99',
+        0,
+        c.duration * 0.88,
+        'ribbon',
+      )
+      return
+    }
+    if (!actor) return
+    if (kind === '退场') {
+      this.setFlag(actor, 'dying', c.cue)
+      const pic = actor.querySelector<HTMLElement>('.sprite')!
+      this.float(c.cue, center(actor), '#ffe6d2', 20, c.duration * 0.94, 'outText')
+      this.track(
+        pic,
+        [
+          { opacity: 1 },
+          { opacity: 1, offset: 0.17, filter: 'grayscale(1)' },
+          {
+            opacity: 0,
+            filter: 'grayscale(1) brightness(.48)',
+            transform: this.reduced ? 'none' : 'translateY(19%) rotate(-18deg) scale(.78)',
+          },
+        ],
+        c.duration * 0.91,
+      )
+      return
+    }
+    if (kind === '复苏') {
+      this.setFlag(actor, 'reviving', '复活')
+      return
+    }
+    if (c.cue === '打断') {
+      this.setFlag(actor, 'interrupted', '打断')
+      this.float('打断', center(actor), '#ffafa0', 0, 990)
+      return
+    }
+    if (kind === '提示' || c.cue === '遗技') return
+    this.setFlag(
+      actor,
+      'perform',
+      e.chain ? e.chain + ' 连' : c.cue === '奥义' ? '施放' : c.cue === '濒危' ? '濒危' : '出手',
+    )
+    actor.style.setProperty('--aura', color)
+    if (e.chain && dest)
+      this.float(chains[e.input!], center(dest), '#ffe4a0', 0, Math.round(c.contact * 0.91), 'tagText')
+    if (!this.reduced && dest) {
+      if (kind === '突进' && actor !== dest) this.lunge(actor, dest, c, color)
+      else this.cast(actor, dest, c, color)
+    }
+    if (e.energy !== undefined) {
+      const board = this.root.querySelector('.banner.side' + u.side)!
+      board.querySelector('.energy')!.textContent = String(e.energy)
+      board.querySelector<HTMLElement>('.bar i')!.style.width = e.energy + '%'
+    }
+  }
+  private hit(c: Clip, e: Event, at: number) {
+    if (e.to === undefined) return
+    const id = e.to
+    if (e.visual === '召唤') {
+      const v = { ...copy(this.after.units[id]), hp: e.hp!, buffs: {} }
+      this.view.units[id] = v
+      const cell = this.root.querySelector<HTMLElement>('[data-cell="' + v.side + '-' + v.pos + '"]')!
+      cell.innerHTML = battler(v, this.view)
+    }
+    const t = this.view.units[id],
+      el = this.unit(id)
+    if (!el || !t) return
+    if (e.hp !== undefined) {
+      t.hp = e.hp
+      el.querySelector<HTMLElement>('.health i')!.style.width = Math.ceil((100 * e.hp) / t.max) + '%'
+      el.dataset.hp = String(t.hp)
+    }
+    if (e.shield !== undefined) {
+      if (e.shield && t.buffs.护盾) t.buffs.护盾.value = e.shield
+      if (!e.shield) delete t.buffs.护盾
+    }
+    if (e.status && e.value) t.buffs[e.status] = copy(e.value)
+    if (e.cue === '复活') t.buffs = {}
+    if (e.visual === '替身') delete t.buffs.替身
+    if (e.visual === '净化' || e.visual === '驱散')
+      for (const k of Object.keys(t.buffs) as Status[])
+        if (k !== '清醒' && isBad(k) === (e.visual === '净化')) delete t.buffs[k]
+    el.querySelector('.buffs')!.innerHTML = buffsUI(t, this.view.round)
+    const dest = center(el),
+      src = this.unit(e.actor)
+    const healing = (e.amount || 0) < 0
+    const color = healing
+      ? '#73ffb9'
+      : e.crit
+        ? '#ffae5d'
+        : e.actor !== undefined
+          ? glow[cast[this.after.units[e.actor].id].el]
+          : '#fff1a0'
+    if (e.amount) {
+      this.setFlag(el, healing ? 'recovering' : 'receiving', healing ? '回复' : '受击')
+      const title = (healing ? '+' : e.crit ? '暴击 −' : '−') + Math.abs(e.amount)
+      this.float(
+        title,
+        { x: dest.x, y: dest.y - 5 },
+        healing ? '#8affbd' : e.crit ? '#ffbd6e' : '#ffe8c0',
+        at,
+        Math.min(690, c.duration - at),
+        e.crit ? 'hitText critical' : 'hitText',
+      )
+      if (e.chain)
+        this.float(
+          chains[e.output!],
+          { x: dest.x, y: dest.y + el.offsetHeight * 0.23 },
+          '#fff0a3',
+          at,
+          460,
+          'tagText',
+        )
+      this.impact(dest, color, at, e.crit, healing, motionKind(c, this.after) === '群攻')
+      if (!this.reduced && !healing) {
+        const dx = src ? dest.x - center(src).x : 1,
+          dy = src ? dest.y - center(src).y : 0,
+          n = Math.max(1, Math.hypot(dx, dy)),
+          distance = e.crit ? 26 : 15
+        this.track(
+          el.querySelector<HTMLElement>('.sprite')!,
           [
             { transform: 'none' },
             {
-              transform: 'translate(' + dx * 0.15 + 'px,' + dy * 0.16 + 'px)',
-              filter: 'brightness(1.6) drop-shadow(-8px 0 4px #ffe396)',
+              filter: 'brightness(1.65)',
+              transform:
+                move((dx / n) * distance, (dy / n) * distance) + ' rotate(' + Math.sign(dx) * 7 + 'deg)',
+              offset: 0.21,
             },
+            { transform: move((-dx / n) * 4, (-dy / n) * 4), offset: 0.57 },
             { transform: 'none' },
           ],
-          { duration: Math.min(ms * 0.35, 320), delay },
+          405,
+          at,
         )
-        const ray = document.createElement('i')
-        ray.className = 'ray'
-        ray.style.cssText =
-          'left:' +
-          (x - dx) +
-          'px;top:' +
-          (y - dy) +
-          'px;width:' +
-          Math.hypot(dx, dy) +
-          'px;rotate:' +
-          Math.atan2(dy, dx) +
-          'rad'
-        root.append(ray)
-        ray.animate(
-          [
-            { opacity: 0, scale: '0 1' },
-            { opacity: 1, scale: '1 1' },
-            { opacity: 0, scale: '1 .2' },
-          ],
-          { delay, duration: Math.min(245, ms * 0.32), fill: 'both' },
-        )
+        if (e.crit)
+          this.track(
+            this.root.querySelector<HTMLElement>('.fields')!,
+            [
+              { transform: 'none' },
+              { transform: 'translateX(3px)' },
+              { transform: 'translateX(-3px)' },
+              { transform: 'none' },
+            ],
+            165,
+            at,
+          )
       }
-      burst(
-        'number ' + (ev.amount < 0 ? 'heal' : ev.crit ? 'crit' : ''),
-        (ev.amount < 0 ? '+' : ev.crit ? '暴击 −' : '−') + Math.abs(ev.amount),
-        x,
-        y - 15,
-        'translate(-50%,-170%)',
-        Math.min(620, ms * 0.57),
-      )
-      for (let j = 0; j < 6; j++)
-        burst('particle', '', x, y, 'translate(' + Math.cos(j) * 52 + 'px,' + Math.sin(j) * 52 + 'px)', 260)
-      if (ev.crit)
-        $('.fields').animate(
+      if (c.hits.find((h) => h.event.amount)?.event === e) tone(healing ? 660 : e.crit ? 95 : 172, 0.17)
+    }
+    if (e.visual) {
+      const label = e.status || e.visual
+      if (e.status && isControl(e.status) && !this.reduced)
+        this.track(
+          this.fx('binding', dest, '封', '#e2aeff'),
           [
-            { transform: 'translateX(0)' },
-            { transform: 'translateX(4px)' },
-            { transform: 'translateX(-4px)' },
-            { transform: 'none' },
+            { opacity: 0, transform: 'translate(-50%,-50%) rotate(40deg) scale(1.6)' },
+            { opacity: 1, offset: 0.24 },
+            { opacity: 0.75, offset: 0.7 },
+            { opacity: 0, transform: 'translate(-50%,-50%) scale(.8)' },
           ],
-          { delay, duration: 160 },
+          650,
+          at,
         )
+      const layer = c.hits.filter((h) => h.event.to === id && h.event.visual).findIndex((h) => h.event === e)
+      this.float(
+        label,
+        { x: dest.x, y: dest.y + el.offsetHeight * 0.22 - layer * 18 },
+        '#fff3b4',
+        at,
+        Math.min(640, c.duration - at),
+        'tagText',
+      )
+    }
+  }
+  private clear(c: Clip) {
+    this.playing.forEach((a) => a.anim.cancel())
+    this.playing = []
+    this.root.querySelectorAll('.sceneFx,.echo').forEach((e) => e.remove())
+    if (c.cue === '阵亡' || c.cue === '消散') {
+      const unit = this.unit(c.lead.actor)
+      if (unit) {
+        const side = this.after.units[c.lead.actor!].side
+        if (unit.classList.contains('ownPick') || unit.classList.contains('foePick'))
+          this.root.querySelector('.banner.side' + side + ' .focusLabel')!.textContent = ''
+        unit.classList.add('fallen')
+        unit.remove()
+        this.view.units[c.lead.actor!].hp = 0
+      }
+    }
+    this.root.querySelectorAll('.unit').forEach((el) => {
+      el.classList.remove('perform', 'receiving', 'recovering', 'reviving', 'interrupted', 'dying')
+      el.querySelector('.stateFlag')!.textContent = el.classList.contains('preparing') ? '准备' : ''
+    })
+  }
+  advance(elapsed: number) {
+    const list = this.timeline.clips
+    while (this.index < list.length) {
+      if (this.index < 0) {
+        this.index = 0
+        this.consumed = 0
+        if (!list.length) return
+        this.start(list[0])
+      }
+      const c = list[this.index],
+        ms = elapsed - c.start
+      while (this.consumed < c.hits.length && c.hits[this.consumed].at <= ms) {
+        const hit = c.hits[this.consumed++]
+        this.hit(c, hit.event, hit.at)
+      }
+      if (ms < c.duration) {
+        for (const { anim, start } of this.playing) anim.currentTime = ms - start
+        break
+      }
+      this.clear(c)
+      this.index++
+      this.consumed = 0
+      if (this.index < list.length) this.start(list[this.index])
     }
   }
 }

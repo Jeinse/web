@@ -1,4 +1,4 @@
-import { version, validTeam, type Team } from '../characters'
+import { legacyVersion, version, validTeam, type Team } from '../characters'
 import { create, digest, step, type Battle, type Orders } from '../battle/engine'
 export type Tape = {
   version: string
@@ -13,10 +13,19 @@ export type Tape = {
   mode: string
   winner: number
 }
-export function replay(t: Tape) {
-  if (t.version !== version || !t.teams.every(validTeam) || t.orders.length > 240)
-    throw Error('战卷版本不兼容')
+export function startTape(t: Tape) {
   const s = create(...t.teams, t.seed, t.boss, t.carry)
+  if (t.version === legacyVersion) s.legacyOrder = true
+  return s
+}
+export function replay(t: Tape) {
+  if (
+    (t.version !== version && t.version !== legacyVersion) ||
+    !t.teams.every(validTeam) ||
+    t.orders.length > 240
+  )
+    throw Error('战卷版本不兼容')
+  const s = startTape(t)
   for (const orders of t.orders) step(s, orders)
   if (digest(s) !== t.result) throw Error('战卷校验失败')
   return s

@@ -1,5 +1,8 @@
+import { applySearch } from './ui/search'
+import { bindTerms, term } from './ui/glossary'
 import './ui/style.css'
-import { GAME, chains, rules, seed } from './core/config'
+import './ui/feedback.css'
+import { GAME, chains, copy, seed } from './core/config'
 import { cast, line, place, preview, validTeam, type Team } from './characters'
 import {
   create,
@@ -10,12 +13,13 @@ import {
   friendly,
   digest,
   name,
+  type Command,
   type Orders,
   type Battle,
   type Side,
 } from './battle/engine'
-import { formation, plan } from './ai'
-import { replay, read, save, record, type Tape } from './storage'
+import { formation, plan, counterPlan } from './ai'
+import { startTape, replay, read, save, record, type Tape } from './storage'
 import {
   app,
   overlay,
@@ -33,9 +37,20 @@ import {
   tutorial,
   esc,
 } from './ui/common'
-import { arena, grid, chainsUI, roster, selectedInfo } from './ui/arena'
+import { orderGuide, updateFocus, controlsUI, arena, grid, chainsUI, roster, selectedInfo } from './ui/arena'
 import { portrait } from './ui/art'
-import { animate, tone, tune } from './animations'
+import { sequence } from './animations/timeline'
+import {
+  canSubmit,
+  period,
+  opensRound,
+  nextPeriod,
+  timing,
+  planning,
+  clockRate,
+  type Clock,
+} from './battle/timing'
+import { Presentation, tone, tune } from './animations'
 import { trials, shufflePool, advance, bracket, recovery, squadName } from './scenes/trials'
 import { Link, codePattern, newCode, parseOptions } from './network/link'
 import { validRequest, validText, coTeam, validateSnapshot } from './network/protocol'
@@ -66,8 +81,23 @@ let battle: Battle | null = null,
   timer = 0,
   lastTurn = -1
 document.title = GAME
+bindTerms()
+let query = ''
+function filterRoster(reset = false) {
+  const container = $('.gallery,.pool')
+  if (!container) return
+  applySearch(container)
+  if (reset) $('.collection').scrollTop = 0
+}
+document.addEventListener('input', (e) => {
+  const field = e.target as HTMLInputElement
+  if (!field.matches('[data-search]')) return
+  query = field.value
+  filterRoster(true)
+})
 function moveTo(where: Page) {
   close()
+  if (where !== page) query = ''
   page = where
   document.body.dataset.page = page
   app.scrollTop = 0
@@ -75,6 +105,7 @@ function moveTo(where: Page) {
 function home() {
   leave()
   clearTimeout(timer)
+  presentation = null
   battle = null
   watch = null
   moveTo('home')
@@ -122,8 +153,9 @@ function gallery() {
   app.innerHTML =
     head('灵将图鉴', cast.length + ' 位灵将 · 全部开放') +
     '<div class="gallery">' +
-    roster(-1, [], role) +
+    roster(-1, [], role, [], '上阵', false, query) +
     '</div>'
+  filterRoster()
 }
 let wave = 1,
   carry: number[] | undefined,
@@ -201,6 +233,7 @@ function drawSetup() {
   app.innerHTML =
     head(mode + (notice ? ' · ' + notice : '') + ' · 布阵', '火 → 风 → 雷 → 土 → 水 → 火') +
     '<div class="setup"><section class="board"><div class="row">' +
+    btn('sequence', '顺位') +
     btn('recommend', '推荐') +
     btn('clear', '清空') +
     btn('save', '保存') +
@@ -217,9 +250,16 @@ function drawSetup() {
     btn('combo', '追打预览') +
     btn('fight', '开始战斗', 'primary', !validTeam(team) || !validTeam(foes)) +
     '</div></section>' +
-    '<section class="pool"><p>拖动或点击灵将，再选择位置 · 点击名字看技能</p>' +
-    roster(selected, t, role, blocked, '上阵', mode === '随机') +
+    '<section class="pool"><p>拖放或点选上阵　·　' +
+    term('行动位') +
+    ' 小者先动　·　' +
+    term('优先') +
+    '级与' +
+    term('先攻') +
+    '</p>' +
+    roster(selected, t, role, blocked, '上阵', mode === '随机', query) +
     '</section></div>'
+  filterRoster()
   $('.collection').scrollTop = old
 }
 function renderList() {
@@ -265,12 +305,16 @@ function nextStage() {
     startLocal()
   }
 }
+let clock: Clock = period('决策', 1),
+  stamped = 0,
+  ally = -1
+let presentation: Presentation | null = null
 function begin(s: Battle, mySide: Side, tape: Tape | null = null) {
   clearTimeout(timer)
   moveTo('battle')
   battle = s
   side = mySide
-  target = -1
+  target = ally = -1
   watch = tape
   paused = false
   auto = false
@@ -278,86 +322,224 @@ function begin(s: Battle, mySide: Side, tape: Tape | null = null) {
   orders = []
   logs = []
   pending = [null, null]
-  tick()
+  presentation = null
+  resolveTurn()
 }
 function control(uid: number) {
   return !!battle && battle.units[uid]?.side === side && (!link || !coop || (link.host ? uid < 2 : uid >= 2))
 }
-function drawBattle(play = false) {
-  const s = battle!
-  app.innerHTML = arena(s, side, target, pending[side], mode, auto, paused, speed, !!link, !!watch, control)
-  if (play) {
-    animate(s, rules.tick / speed, reduced)
-    if (s.events.some((e) => e.art)) tone(880, 0.4)
-    else if (s.events.some((e) => e.amount)) tone(160, 0.13)
-  }
+function manual(uid: number) {
+  if (watch) return false
+  if (!link) return uid < 4 && !auto
+  if (coop) return uid < 4 && !autos[uid < 2 ? 0 : 1]
+  return !autos[uid < 4 ? 0 : 1]
 }
-function afterStep() {
-  const s = battle!
+function botOrders(s: Battle): Orders {
+  if (watch) return watch.orders[s.turn]
+  if (!link) return [auto ? plan(s, 0, 2) : null, plan(s, 1, difficulty)]
+  if (coop)
+    return [plan(s, 0, 2, (id) => autos[s.teams[0].findIndex((t) => t.id === id) < 2 ? 0 : 1]), plan(s, 1, 2)]
+  return [autos[0] ? plan(s, 0, 2) : null, autos[1] ? plan(s, 1, 2) : null]
+}
+function logStep(s: Battle) {
   if (s.turn === lastTurn) return
   lastTurn = s.turn
-  if (target >= 0 && !s.units[target]?.hp) target = -1
   logs.push(...s.events.map((e) => '第' + s.round + '轮 · ' + e.text))
-  drawBattle(true)
 }
-function schedule(extra = 1) {
+function focusUnits() {
+  const view = presentation?.view || battle!
+  if (!view.units[ally]?.hp) ally = -1
+  if (!view.units[target]?.hp) target = -1
+  updateFocus(app, side, ally, target)
+}
+function drawBattle(before?: Battle) {
+  if (page !== 'battle') return
+  const s = battle!,
+    show = before || s
+  presentation = null
+  const visible = before ? orders[s.turn - 1] || pending : pending
+  app.innerHTML = arena(show, side, visible, mode, auto, paused, speed, !!link, !!watch, control, clock)
+  if (before) presentation = new Presentation($('.arena'), before, s, reduced)
+  if (clock.phase === '决策' && clock.left === clock.duration && opensRound(s)) {
+    const healing = new Map<number, number>()
+    for (const e of s.events)
+      if (e.to !== undefined && e.amount && e.amount < 0)
+        healing.set(e.to, (healing.get(e.to) || 0) - e.amount)
+    for (const [uid, amount] of healing) {
+      const label = document.createElement('span')
+      label.className = 'openingHeal'
+      label.textContent = '+' + amount
+      $('[data-unit="' + uid + '"]')?.append(label)
+    }
+  }
+  for (const command of visible) {
+    if (!command) continue
+    const el = $('[data-unit="' + command.actor + '"]')
+    if (el) {
+      el.classList.add('preparing')
+      el.querySelector('.stateFlag')!.textContent = clock.phase === '锁定' ? '锁定' : '准备'
+    }
+  }
+  focusUnits()
+  paint()
+}
+function updateControls() {
+  if (page !== 'battle') return
+  $('.controls').innerHTML = controlsUI(!!watch, auto, !!link, !link || link.host, speed, paused)
+  paint()
+}
+function paint() {
+  if (page !== 'battle') return
+  const elapsed = clock.duration - clock.left
+  const early = clock.phase === '决策' && opensRound(battle!) && elapsed < timing.opening
+  $('.arena').classList.toggle('paused', paused)
+  const state = paused ? '已暂停' : early ? '回合开始' : clock.phase
+  const countdown =
+    clock.phase === '演出' ? speed + '×' : (Math.ceil(clock.left / 100) / 10).toFixed(1) + ' 秒'
+  const set = (selector: string, val: string) => {
+    const el = $(selector)
+    if (el.textContent !== val) el.textContent = val
+  }
+  set('.timer strong', state)
+  set('#counter', countdown)
+  $('.timer i').style.transform = 'scaleX(' + Math.max(0, clock.left / clock.duration) + ')'
+  if (!early) app.querySelectorAll('.openingHeal').forEach((e) => e.remove())
+  if (early && !paused) {
+    set('.actionText', '第 ' + battle!.round + ' 回合开始　·　双方恢复 40 灵能')
+  } else if (clock.phase === '决策' && $('.actionText').textContent?.includes('双方恢复')) {
+    set(
+      '.actionText',
+      watch
+        ? '战卷回放'
+        : pending[1 - side]
+          ? '点敌方预告选中施术者 · 可用打断或保护技能应对'
+          : '选择目标后点奥义 · 长按技能查看详情',
+    )
+  }
+  if (presentation) presentation.advance(elapsed)
+}
+function elapse() {
+  const now = performance.now()
+  if (!paused && (!link || link.connected))
+    clock.left = Math.max(0, clock.left - (now - stamped) * clockRate(clock, speed))
+  stamped = now
+}
+function schedule() {
   clearTimeout(timer)
-  if (!paused && page === 'battle' && (!link || (link.host && link.connected)))
-    timer = window.setTimeout(tick, ((link ? rules.onlineTick : rules.tick) * extra) / speed)
+  if (page !== 'battle' || paused || (link && !link.connected)) return
+  stamped = performance.now()
+  timer = window.setTimeout(tick, clock.phase === '演出' ? 24 : 65)
 }
 function tick() {
-  const s = battle
-  if (!s || page !== 'battle' || paused || (link && (!link.connected || !link.host))) return
-  if (s.phase === '结束') {
-    finish()
+  if (page !== 'battle' || paused || (link && !link.connected)) return
+  elapse()
+  paint()
+  if (clock.left <= 0) {
+    if (link && !link.host) return
+    advancePhase()
+  } else schedule()
+}
+function present(next: Clock, before?: Battle) {
+  clock = next
+  stamped = performance.now()
+  drawBattle(before)
+  snapshot()
+  schedule()
+}
+function openPlan() {
+  const s = battle!
+  pending = botOrders(s)
+  present(planning(s, manual))
+}
+// 每个普攻前先公开已提交指令，再进行一轮有界反制，最后锁定。仅房主推进逻辑步。
+function advancePhase(confirm = false) {
+  if (page !== 'battle' || (link && !link.host)) return
+  const s = battle!
+  if (clock.phase === '演出') {
+    logStep(s)
+    if (s.phase === '结束') {
+      finish()
+      return
+    }
+    if (s.phase === '行动') {
+      openPlan()
+      return
+    }
+    resolveTurn()
     return
   }
-  const commands: Orders = watch
-    ? watch.orders[s.turn]
-    : link
-      ? [
-          pending[0] ||
-            (auto ? plan(s, 0, 2, (id) => !coop || s.teams[0].slice(0, 2).some((t) => t.id === id)) : null) ||
-            (coop && autos[1] ? plan(s, 0, 2, (id) => s.teams[0].slice(2).some((t) => t.id === id)) : null),
-          pending[1] || (coop || autos[1] ? plan(s, 1, 2) : null),
-        ]
-      : [pending[0] || (auto ? plan(s, 0, 2) : null), plan(s, 1, difficulty)]
+  const next = nextPeriod(clock, pending, confirm)
+  if (next) present(next)
+  else resolveTurn()
+}
+function resolveTurn() {
+  const s = battle!,
+    before = copy(s)
+  const commands: Orders = watch ? watch.orders[s.turn] : pending
   orders.push(commands)
   step(s, commands)
   pending = [null, null]
-  afterStep()
+  if (opensRound(s)) {
+    logStep(s)
+    openPlan()
+    return
+  }
+  const timeline = sequence(s.events)
+  present(period('演出', timeline.duration), before)
+}
+function autoChanged() {
+  if (!link || link.host) {
+    if (clock.phase === '决策') {
+      const requests = botOrders(battle!)
+      for (const i of [0, 1] as const) if (!pending[i]) pending[i] = requests[i]
+      const fresh = planning(battle!, manual)
+      if (fresh.quick !== clock.quick) clock = fresh
+      drawBattle()
+      schedule()
+    } else updateControls()
+    snapshot()
+  } else updateControls()
+}
+function submit(i: Side, cmd: Command | null) {
+  if (!canSubmit(clock, i)) return
+  if (clock.phase === '反制') clock.replied[i] = true
+  pending[i] = cmd
+  if (!link && i === 0 && clock.phase === '决策' && cmd && !clock.replied[1]) {
+    const counter = counterPlan(battle!, 1, cmd, difficulty)
+    if (counter) {
+      pending[1] = counter
+      clock.replied[1] = true
+    }
+  }
+  drawBattle()
   snapshot()
-  schedule(s.events.some((e) => e.art || e.chain) ? 1.45 : s.turn === 1 ? 2 : 1)
 }
 function castSkill(uid: number) {
   const s = battle!,
     u = s.units[uid]
   if (watch || !control(uid)) return modal('灵将技能', skillInfo(u.id))
-  const cmd =
-    pending[side]?.actor === uid
-      ? null
-      : {
-          actor: uid,
-          target:
-            s.units[target]?.side === (friendly(u) ? side : 1 - side)
-              ? target
-              : (defaultTarget(s, u)?.uid ?? -1),
-        }
-  if (cmd && !canCast(s, side, cmd)) return toast(unavailable(s, u) || '请选择有效目标')
   if (link && !link.connected) return toast('等待重新连接')
+  elapse()
+  if (!canSubmit(clock, side))
+    return toast(clock.replied[side] ? '本轮反制已提交' : '请在决策或反制时选择奥义')
+  const chosen = s.units[friendly(u) ? ally : target]
+  const proposed = { actor: uid, target: chosen?.hp ? chosen.uid : (defaultTarget(s, u)?.uid ?? -1) }
+  const prev = pending[side],
+    cmd = prev?.actor === uid && prev.target === proposed.target ? null : proposed
+  if (cmd && !canCast(s, side, cmd)) return toast(unavailable(s, u) || '请选择有效目标')
   if (link && !link.host) {
-    link.send('cast', { seed: s.seed, turn: s.turn, cmd })
+    link.send('cast', { seed: s.seed, turn: s.turn, phase: clock.phase, cmd })
     return
   }
   if (link && coop && pending[0] && pending[0].actor >= 2) return toast('队友已选招，下一步再试')
-  pending[side] = cmd
-  drawBattle()
-  snapshot()
-  toast(cmd ? cast[u.id].arc.name + ' → ' + name(s.units[cmd.target]) + ' · 已排入下一步' : '已取消')
+  submit(side, cmd)
 }
 function finish() {
   const s = battle!
   if (page === 'result') return
+  presentation = null
+  clearTimeout(timer)
+  logStep(s)
   if (!watch && !record(s, orders, side, mode)) toast('本机存储不可用，未能保存录像')
   moveTo('result')
   snapshot()
@@ -561,6 +743,18 @@ function click(a: string) {
       save('motion', reduced)
       click('settings')
       break
+    case 'erase': {
+      const input = $<HTMLInputElement>('[data-search]')
+      input.value = query = ''
+      filterRoster(true)
+      input.focus()
+      break
+    }
+    case 'sequence': {
+      const t = currentTeam()
+      modal('站位与出手', orderGuide(t))
+      break
+    }
     case 'filter':
       role = id
       renderList()
@@ -601,7 +795,7 @@ function click(a: string) {
               '<h3>' +
               cast[v.id].name +
               ' · ' +
-              chains[cast[v.id].start] +
+              term(chains[cast[v.id].start]) +
               '起手</h3><p>' +
               preview(currentTeam(), v.id)
                 .map((id) => cast[id].name)
@@ -639,48 +833,65 @@ function click(a: string) {
     case 'fight':
       startLocal()
       break
+    case 'aim': {
+      const v = presentation?.view || battle!
+      if (v.units[id]?.hp) {
+        if (v.units[id].side === side) ally = id
+        else target = id
+        focusUnits()
+      }
+      break
+    }
     case 'target': {
-      const u = battle!.units[id]
-      if (target === id) {
+      const view = presentation?.view || battle!,
+        u = view.units[id]
+      if (!u?.hp) return
+      const friend = u.side === side
+      if ((friend ? ally : target) === id) {
         modal(
           name(u) + ' · ' + u.hp + '/' + u.max,
           '<p>' +
             Object.entries(u.buffs)
-              .map(([k, v]) => k + ' ' + v!.value + ' · 余' + (v!.until - battle!.round + 1) + '轮')
+              .map(([k, v]) => term(k) + ' ' + v!.value + ' · 余' + (v!.until - view.round + 1) + '轮')
               .join('，') +
             '</p>' +
             skillInfo(u.id),
         )
         return
       }
-      target = id
-      drawBattle()
-      toast('已选 ' + name(u) + '，再次点击查看详情')
+      if (friend) ally = id
+      else target = id
+      focusUnits()
       break
     }
     case 'cast':
       castSkill(id)
       break
+    case 'confirm':
+      if (!link && !watch && !paused && (clock.phase === '决策' || clock.phase === '反制')) advancePhase(true)
+      else if (paused) toast('请先继续战斗')
+      break
     case 'pause':
       if (link) return
+      elapse()
       paused = !paused
-      drawBattle()
+      updateControls()
       schedule()
       break
     case 'speed':
       if (link && !link.host) return
+      elapse()
       speed = (speed % 3) + 1
-      drawBattle()
+      updateControls()
       schedule()
       snapshot()
       break
     case 'auto':
+      elapse()
       auto = !auto
-      if (link?.host) {
-        autos[0] = auto
-        snapshot()
-      } else link?.send('auto', auto)
-      drawBattle()
+      if (link?.host) autos[0] = auto
+      else link?.send('auto', auto)
+      autoChanged()
       break
     case 'logs':
       modal(
@@ -708,7 +919,7 @@ function click(a: string) {
       try {
         replay(t)
         mode = '录像'
-        begin(create(...t.teams, t.seed, t.boss, t.carry), t.side, t)
+        begin(startTape(t), t.side, t)
       } catch {
         toast('战卷无法复现，可能来自旧版本')
       }
@@ -894,9 +1105,10 @@ function drawRoom() {
     grid(team, selected, !ready[i], i) +
     chainsUI(team) +
     '<p>' +
-    (coop ? '双方各取 1、2 号灵将，共用灵能。位置冲突时客方顺移。' : '点击或拖动布阵，双方准备后开战。') +
+    (coop ? '同盟各取前两位，客方冲突位置顺移，共享灵能。' : '点击或拖动布阵，双方准备后开战。') +
     '</p>' +
     '<div class="row">' +
+    btn('sequence', '顺位') +
     btn('recommend', '推荐', '', ready[i]) +
     btn('remove', '移除', '', ready[i]) +
     (link.connected
@@ -904,8 +1116,9 @@ function drawRoom() {
       : btn('retryNet', '重连')) +
     '</div></section><section class="pool">' +
     selectedInfo(selected) +
-    roster(selected, team, role) +
+    roster(selected, team, role, [], '上阵', false, query) +
     '</section></div>'
+  filterRoster()
   $('.collection').scrollTop = old
 }
 function pushRoom() {
@@ -951,6 +1164,7 @@ function snapshot() {
   }
   l.send('snapshot', {
     state: s,
+    clock,
     checksum: digest(s),
     orders,
     pending,
@@ -1026,16 +1240,16 @@ function message(kind: string, d: any) {
     }
     if (page !== 'battle' || !battle) return
     if (kind === 'auto' && typeof d === 'boolean') {
+      elapse()
       autos[1] = d
-      snapshot()
+      autoChanged()
       return
     }
-    if (kind === 'cast' && validRequest(battle, d, coop)) {
+    if (kind === 'cast') elapse()
+    if (kind === 'cast' && validRequest(battle, d, coop, clock)) {
       const i = coop ? 0 : 1
       if (!coop || !pending[i] || pending[i]!.actor >= 2) {
-        pending[i] = d.cmd
-        snapshot()
-        drawBattle()
+        submit(i, d.cmd)
         return
       }
     }
@@ -1064,18 +1278,25 @@ function message(kind: string, d: any) {
     drawRoom()
   } else if (kind === 'snapshot') {
     try {
-      const s = validateSnapshot(d)
+      let before: Battle | undefined
+      const s = validateSnapshot(d, (previous) => {
+        before = previous
+      })
       if (battle && s.seed === battle.seed && s.turn < battle.turn) return
       if (!battle || battle.seed !== s.seed) {
         moveTo('battle')
         logs = []
         lastTurn = -1
         watch = null
-        target = -1
+        target = ally = -1
         paused = false
+        presentation = null
       }
-      const previous = battle?.turn || 0
+      const previous = battle?.seed === s.seed ? battle.turn : 0
+      const sameShow = presentation && previous === s.turn && d.clock.phase === '演出'
       battle = s
+      clock = d.clock
+      stamped = performance.now()
       orders = d.orders
       pending = d.pending
       autos = d.autos
@@ -1085,10 +1306,7 @@ function message(kind: string, d: any) {
       side = coop ? 0 : 1
       mode = coop ? '合战' : '好友'
       retrying = false
-      if (d.done) {
-        finish()
-        return
-      }
+      if (previous !== s.turn && previous !== lastTurn && s.turn === previous + 1 && before) logStep(before)
       if (s.turn > previous + 1) {
         const reconstruction = create(...s.teams, s.seed, s.boss)
         logs = []
@@ -1097,8 +1315,14 @@ function message(kind: string, d: any) {
           logs.push(...reconstruction.events.map((e) => '第' + reconstruction.round + '轮 · ' + e.text))
         }
       }
-      if (lastTurn !== s.turn) afterStep()
-      else drawBattle()
+      if (d.done) {
+        finish()
+        return
+      }
+      if (clock.phase !== '演出') logStep(s)
+      if (sameShow) updateControls()
+      else drawBattle(clock.phase === '演出' ? before : undefined)
+      schedule()
     } catch {
       if (!retrying) {
         retrying = true
@@ -1113,6 +1337,8 @@ function restartRoom() {
     link?.send('again', null)
     return
   }
+  clearTimeout(timer)
+  presentation = null
   battle = null
   ready = [false, false]
   side = 0
