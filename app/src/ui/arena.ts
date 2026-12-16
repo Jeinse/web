@@ -188,10 +188,11 @@ export function battler(u: Unit, s: Battle) {
     u.uid +
     '" class="unit ' +
     (u.summon ? 'summon' : '') +
+    (u.buffs.定身 ? ' rooted' : '') +
     '"><span class="foot"></span>' +
-    '<span class="sprite">' +
-    portrait(u.id) +
-    '</span>' +
+    '<span class="sprite"><span class="reaction">' +
+    portrait(u.id, true) +
+    '</span></span>' +
     '<div class="health"><b>' +
     name(u) +
     '</b><div><i style="width:' +
@@ -389,7 +390,7 @@ export function arena(
           ? '战卷回放'
           : playing
             ? '行动结算'
-            : '选择目标后点奥义 · 长按技能查看详情') +
+            : '点选目标后施放奥义 · 长按灵将或技能查看详情') +
     '</div>' +
     (!online && !watch && !close ? btn('confirm', '确认行动 ›', 'commit') : '') +
     '</div>' +

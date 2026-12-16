@@ -1,0 +1,167 @@
+.relayPref {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  margin: 1em 0;
+}
+.relayPref input {
+  width: 18px;
+  height: 18px;
+  accent-color: #9edacf;
+}
+#netJournal {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 44dvh;
+  user-select: text;
+  background: #071929;
+  border-left: 2px solid var(--gold);
+  padding: 0.8em;
+  line-height: 1.65;
+  color: #a4e5e1;
+  font-size: 13px;
+}
+.room .board .row:first-child {
+  gap: 4px;
+}
+.room .board .row:first-child button {
+  padding-inline: 0.32em;
+}
+#roomcode {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+}
+.unit,
+[data-hold],
+:is(.unit, [data-hold]) * {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.unit,
+[data-hold] {
+  touch-action: none;
+}
+.unitSummary {
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 0.35em 0.65em;
+  color: #e4d7b4;
+  background: #163749;
+}
+.pressing:before {
+  content: '';
+  z-index: 5;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  width: 100%;
+  background: #ffe5a1;
+  pointer-events: none;
+  transform-origin: left;
+  animation: holdProgress 0.39s 0.16s linear both;
+}
+@keyframes holdProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.reaction {
+  position: absolute;
+  inset: 0;
+  display: block;
+  transform-origin: 50% 63%;
+  pointer-events: none;
+}
+.unit:is(
+    [data-pose='大浮空'],
+    [data-pose='小浮空'],
+    [data-pose='倒地'],
+    [data-pose='击退'],
+    .receiving,
+    .dying
+  ):not(.perform) {
+  z-index: 2;
+}
+.unit[data-pose]:not([data-pose='待机']) .reaction img {
+  animation-play-state: paused;
+}
+.unit:is([data-pose='大浮空'], [data-pose='小浮空']) .reaction {
+  filter: drop-shadow(0 6px 6px #e1ebfd66);
+}
+.ward {
+  height: clamp(34px, 12vmin, 134px);
+  aspect-ratio: 0.9;
+  background: linear-gradient(125deg, #e1f8ff88, #24e7ff18 50%, #ccfffaaf);
+  clip-path: polygon(50% 0, 100% 18%, 89% 71%, 50% 100%, 11% 71%, 0 18%);
+}
+.ward:after {
+  content: '';
+  position: absolute;
+  inset: 7%;
+  clip-path: inherit;
+  background: linear-gradient(135deg, #baf7ffbf, #226f96b0, #c8f7ff);
+}
+.unit.blocking .stateFlag {
+  background: #81e7ff;
+  color: #092939;
+}
+.rooted .foot:after {
+  content: '';
+  position: absolute;
+  bottom: 3%;
+  left: 18%;
+  width: 64%;
+  height: 20%;
+  border: 3px double #dccaff;
+  border-radius: 50%;
+  transform: rotate(-8deg);
+  box-shadow:
+    0 0 9px #be8efb,
+    inset 0 0 8px #9a78ff;
+}
+.rooted:not(.ownPick, .foePick) .foot {
+  position: absolute;
+  inset: 0;
+}
+.rooted:is(.ownPick, .foePick) .foot:after {
+  height: 125%;
+  width: 95%;
+  bottom: 60%;
+  left: 0;
+}
+/* 标识靠下放置，避免小卡的上阵条压住眼睛。 */
+.card em {
+  top: auto;
+  bottom: 22%;
+  left: 4px;
+  right: auto;
+  padding: 0.05em 0.34em;
+  border: 1px solid #efcf8d77;
+  border-radius: 4px;
+  font-size: clamp(10px, 0.87vw, 14px);
+}
+@media (max-height: 510px), (max-width: 600px) {
+  .card em {
+    bottom: 1.7em;
+    left: 2px;
+    font-size: 10px;
+  }
+}
+#lostBanner {
+  position: fixed;
+  z-index: 8;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #772e2c;
+  white-space: nowrap;
+}
+body:has(.shade) #lostBanner {
+  display: none;
+}

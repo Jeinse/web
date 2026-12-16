@@ -121,7 +121,15 @@ const url = process.argv[2] || 'http://127.0.0.1:3000/'
         const dest = a.querySelector('[data-unit="5"]')
         const line = [a.dataset.cue, Number(a.dataset.actor), Number(dest?.dataset.hp)]
         const last = window.eventsSeen.at(-1)
-        if (!last || line.some((v, i) => v !== last[i])) window.eventsSeen.push([...line, performance.now()])
+        if (!last || line.some((v, i) => v !== last[i]))
+          window.eventsSeen.push([
+            ...line,
+            performance.now(),
+            dest?.dataset.pose,
+            dest?.querySelector('.reaction').style.transform,
+            dest?.closest('[data-cell]').dataset.cell,
+            a.querySelector('.hitText')?.textContent,
+          ])
         if (a.dataset.cue === '普攻') observer.disconnect()
       })
       observer.observe(document.querySelector('#app'), {
@@ -145,7 +153,22 @@ const url = process.argv[2] || 'http://127.0.0.1:3000/'
     )
     const hitEvents = observed.filter((e, i) => i > 0 && e[2] < observed[i - 1][2])
     assert.equal(hitEvents.length, 5)
+    assert.deepEqual(
+      hitEvents.map((e) => e[4]),
+      ['大浮空', '小浮空', '倒地', '击退', '大浮空'],
+    )
+    assert.deepEqual(
+      launches.slice(1, 5).map((e) => e[4]),
+      ['大浮空', '小浮空', '倒地', '击退'],
+    )
+    assert(launches.slice(1, 5).every((e) => e[5] && e[5].includes('rotate')))
+    assert.equal(new Set(observed.map((e) => e[6])).size, 1)
+    assert.equal(launches[5][4], '待机')
+    assert.equal(launches[5][5], '')
+    console.log('实测受击姿态', hitEvents.map((e) => e[4]).join(' → '), '，连击后原位待机')
+
     for (let i = 0; i < 5; i++) {
+      assert.ok(hitEvents[i][7]?.includes(String((i ? hitEvents[i - 1][2] : original) - hitEvents[i][2])))
       assert.ok(hitEvents[i][3] > launches[i][3] + 220)
       assert.ok(launches[i + 1][3] > hitEvents[i][3])
     }

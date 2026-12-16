@@ -1,3 +1,4 @@
+import { reactions, poseAt, type Tracks } from './reactions'
 import { type Battle, type Event } from '../battle/engine'
 import { cast } from '../characters'
 import { chains, copy } from '../core/config'
@@ -20,6 +21,7 @@ export class Presentation {
   private index = -1
   private consumed = 0
   private playing: { anim: Animation; start: number }[] = []
+  private tracks: Tracks
   private reduced: boolean
   constructor(
     private root: HTMLElement,
@@ -28,11 +30,67 @@ export class Presentation {
     reduced: boolean,
   ) {
     this.timeline = sequence(after.events)
+    this.tracks = this.makeTracks()
     this.view = copy(before)
     this.reduced = reduced
   }
+  private layout = ''
+  private makeTracks() {
+    this.layout = innerWidth + 'x' + innerHeight
+    return reactions(this.timeline, this.after, (from, to) => {
+      const a = this.unit(from),
+        b = this.unit(to)
+      if (!a || !b || a === b) return
+      const start = center(a),
+        end = center(b)
+      const dx = end.x - start.x,
+        dy = end.y - start.y,
+        length = Math.hypot(dx, dy)
+      if (!length) return
+      return { x: dx / length, y: dy / length }
+    })
+  }
   private unit(id?: number) {
     return this.root.querySelector<HTMLElement>('[data-unit="' + id + '"]')
+  }
+  private position(el: HTMLElement, ms: number) {
+    const base = center(el)
+    if (this.reduced) return base
+    const { frame } = poseAt(this.tracks.get(Number(el.dataset.unit)), ms)
+    return { x: base.x + el.offsetWidth * frame.x, y: base.y + el.offsetHeight * frame.y }
+  }
+  // 受击层跨越整条时间线，单个出手片段清理只影响外层冲刺和一次性特效。
+  private moveTargets(ms: number) {
+    for (const [id, track] of this.tracks) {
+      const el = this.unit(id)
+      if (!el) continue
+      const layer = el.querySelector<HTMLElement>('.sprite:not(.echo) .reaction')!
+      const { pose, frame: f } = poseAt(track, ms)
+      if (el.dataset.pose !== pose) el.dataset.pose = pose
+      // 血条随抛起高度抬升，受击标记与选中热区仍留在原格。
+      const health = el.querySelector<HTMLElement>('.health')!
+      health.style.top = !this.reduced && f.y < 0 ? 2 + 100 * f.y + '%' : ''
+      if (pose === '待机' || this.reduced) layer.style.transform = ''
+      else
+        layer.style.transform =
+          'translate3d(' +
+          100 * f.x +
+          '%,' +
+          100 * f.y +
+          '%,0) rotate(' +
+          f.tilt +
+          'deg) scale(' +
+          f.size +
+          ')'
+    }
+  }
+  private tagPosition(el: HTMLElement) {
+    const p = center(el)
+    const sign = el.closest('.side1') ? 1 : -1
+    return {
+      x: Math.max(38, Math.min(innerWidth - 38, p.x + sign * el.offsetWidth * 0.32)),
+      y: p.y + el.offsetHeight * 0.19,
+    }
   }
   private get message() {
     return this.root.querySelector<HTMLElement>('.actionText')!
@@ -117,7 +175,7 @@ export class Presentation {
   }
   private lunge(actor: HTMLElement, dest: HTMLElement, c: Clip, color: string) {
     const from = center(actor),
-      to = center(dest),
+      to = this.position(dest, c.start + c.contact),
       dx = to.x - from.x,
       dy = to.y - from.y
     const reach = Math.max(0.55, 1 - Math.min(58, dest.offsetWidth * 0.32) / Math.max(1, Math.hypot(dx, dy)))
@@ -163,7 +221,7 @@ export class Presentation {
   }
   private cast(actor: HTMLElement, dest: HTMLElement, c: Clip, color: string) {
     const a = center(actor),
-      b = center(dest),
+      b = this.position(dest, c.start + c.contact),
       dx = b.x - a.x,
       dy = b.y - a.y
     const sprite = actor.querySelector<HTMLElement>('.sprite')!
@@ -249,7 +307,7 @@ export class Presentation {
     if (kind === '退场') {
       this.setFlag(actor, 'dying', c.cue)
       const pic = actor.querySelector<HTMLElement>('.sprite')!
-      this.float(c.cue, center(actor), '#ffe6d2', 20, c.duration * 0.94, 'outText')
+      this.float(c.cue, this.position(actor, c.start), '#ffe6d2', 20, c.duration * 0.94, 'outText')
       this.track(
         pic,
         [
@@ -258,7 +316,7 @@ export class Presentation {
           {
             opacity: 0,
             filter: 'grayscale(1) brightness(.48)',
-            transform: this.reduced ? 'none' : 'translateY(19%) rotate(-18deg) scale(.78)',
+            transform: this.reduced ? 'none' : 'translateY(6%) scale(.87)',
           },
         ],
         c.duration * 0.91,
@@ -282,7 +340,14 @@ export class Presentation {
     )
     actor.style.setProperty('--aura', color)
     if (e.chain && dest)
-      this.float(chains[e.input!], center(dest), '#ffe4a0', 0, Math.round(c.contact * 0.91), 'tagText')
+      this.float(
+        chains[e.input!],
+        this.tagPosition(dest),
+        '#ffe4a0',
+        0,
+        Math.round(c.contact * 0.91),
+        'tagText',
+      )
     if (!this.reduced && dest) {
       if (kind === '突进' && actor !== dest) this.lunge(actor, dest, c, color)
       else this.cast(actor, dest, c, color)
@@ -314,6 +379,9 @@ export class Presentation {
       if (e.shield && t.buffs.护盾) t.buffs.护盾.value = e.shield
       if (!e.shield) delete t.buffs.护盾
     }
+    if (e.status && isControl(e.status)) {
+      for (const k of Object.keys(t.buffs) as Status[]) if (isControl(k)) delete t.buffs[k]
+    }
     if (e.status && e.value) t.buffs[e.status] = copy(e.value)
     if (e.cue === '复活') t.buffs = {}
     if (e.visual === '替身') delete t.buffs.替身
@@ -321,8 +389,8 @@ export class Presentation {
       for (const k of Object.keys(t.buffs) as Status[])
         if (k !== '清醒' && isBad(k) === (e.visual === '净化')) delete t.buffs[k]
     el.querySelector('.buffs')!.innerHTML = buffsUI(t, this.view.round)
-    const dest = center(el),
-      src = this.unit(e.actor)
+    el.classList.toggle('rooted', !!t.buffs.定身)
+    const dest = this.position(el, c.start + at)
     const healing = (e.amount || 0) < 0
     const color = healing
       ? '#73ffb9'
@@ -331,8 +399,26 @@ export class Presentation {
         : e.actor !== undefined
           ? glow[cast[this.after.units[e.actor].id].el]
           : '#fff1a0'
+    if (e.output !== undefined) {
+      this.float(chains[e.output], this.tagPosition(el), '#fff0a3', at, 475, 'tagText')
+    }
+    if (e.guarded || e.absorbed || e.visual === '吸收') {
+      if (!this.reduced)
+        this.track(
+          this.fx('ward', dest, '', '#87edff'),
+          [
+            { opacity: 0, transform: 'translate(-50%,-50%) scale(.5)' },
+            { opacity: 1, offset: 0.16, transform: 'translate(-50%,-50%) scale(1.14)' },
+            { opacity: 0.88, offset: 0.39, transform: 'translate(-50%,-50%) scale(.89)' },
+            { opacity: 0, transform: 'translate(-50%,-50%) scale(1.25)' },
+          ],
+          410,
+          at,
+        )
+      if (e.guarded || e.visual === '吸收') this.setFlag(el, 'blocking', e.guarded ? '分担' : '格挡')
+    }
     if (e.amount) {
-      this.setFlag(el, healing ? 'recovering' : 'receiving', healing ? '回复' : '受击')
+      if (!e.guarded) this.setFlag(el, healing ? 'recovering' : 'receiving', healing ? '回复' : '受击')
       const title = (healing ? '+' : e.crit ? '暴击 −' : '−') + Math.abs(e.amount)
       this.float(
         title,
@@ -342,35 +428,16 @@ export class Presentation {
         Math.min(690, c.duration - at),
         e.crit ? 'hitText critical' : 'hitText',
       )
-      if (e.chain)
-        this.float(
-          chains[e.output!],
-          { x: dest.x, y: dest.y + el.offsetHeight * 0.23 },
-          '#fff0a3',
-          at,
-          460,
-          'tagText',
-        )
       this.impact(dest, color, at, e.crit, healing, motionKind(c, this.after) === '群攻')
       if (!this.reduced && !healing) {
-        const dx = src ? dest.x - center(src).x : 1,
-          dy = src ? dest.y - center(src).y : 0,
-          n = Math.max(1, Math.hypot(dx, dy)),
-          distance = e.crit ? 26 : 15
         this.track(
-          el.querySelector<HTMLElement>('.sprite')!,
+          el.querySelector<HTMLElement>('.reaction')!,
           [
-            { transform: 'none' },
-            {
-              filter: 'brightness(1.65)',
-              transform:
-                move((dx / n) * distance, (dy / n) * distance) + ' rotate(' + Math.sign(dx) * 7 + 'deg)',
-              offset: 0.21,
-            },
-            { transform: move((-dx / n) * 4, (-dy / n) * 4), offset: 0.57 },
-            { transform: 'none' },
+            { filter: 'brightness(1)' },
+            { offset: 0.24, filter: 'brightness(1.7) saturate(.65)' },
+            { filter: 'brightness(1)' },
           ],
-          405,
+          172,
           at,
         )
         if (e.crit)
@@ -392,7 +459,7 @@ export class Presentation {
       const label = e.status || e.visual
       if (e.status && isControl(e.status) && !this.reduced)
         this.track(
-          this.fx('binding', dest, '封', '#e2aeff'),
+          this.fx('binding', dest, e.status === '定身' ? '定' : '封', '#e2aeff'),
           [
             { opacity: 0, transform: 'translate(-50%,-50%) rotate(40deg) scale(1.6)' },
             { opacity: 1, offset: 0.24 },
@@ -405,7 +472,13 @@ export class Presentation {
       const layer = c.hits.filter((h) => h.event.to === id && h.event.visual).findIndex((h) => h.event === e)
       this.float(
         label,
-        { x: dest.x, y: dest.y + el.offsetHeight * 0.22 - layer * 18 },
+        {
+          x: dest.x,
+          y:
+            dest.y +
+            el.offsetHeight * 0.22 -
+            (layer + (c.hits.some((h) => h.event.to === id && h.event.output !== undefined) ? 1 : 0)) * 21,
+        },
         '#fff3b4',
         at,
         Math.min(640, c.duration - at),
@@ -429,11 +502,20 @@ export class Presentation {
       }
     }
     this.root.querySelectorAll('.unit').forEach((el) => {
-      el.classList.remove('perform', 'receiving', 'recovering', 'reviving', 'interrupted', 'dying')
+      el.classList.remove(
+        'blocking',
+        'perform',
+        'receiving',
+        'recovering',
+        'reviving',
+        'interrupted',
+        'dying',
+      )
       el.querySelector('.stateFlag')!.textContent = el.classList.contains('preparing') ? '准备' : ''
     })
   }
   advance(elapsed: number) {
+    if (this.layout !== innerWidth + 'x' + innerHeight) this.tracks = this.makeTracks()
     const list = this.timeline.clips
     while (this.index < list.length) {
       if (this.index < 0) {
@@ -457,6 +539,7 @@ export class Presentation {
       this.consumed = 0
       if (this.index < list.length) this.start(list[this.index])
     }
+    this.moveTargets(elapsed)
   }
 }
 let context: AudioContext | undefined

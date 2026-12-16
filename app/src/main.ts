@@ -1,7 +1,9 @@
+import { bindPress } from './ui/press'
 import { applySearch } from './ui/search'
 import { bindTerms, term } from './ui/glossary'
 import './ui/style.css'
 import './ui/feedback.css'
+import './ui/round2.css'
 import { GAME, chains, copy, seed } from './core/config'
 import { cast, line, place, preview, validTeam, type Team } from './characters'
 import {
@@ -413,7 +415,7 @@ function paint() {
         ? '战卷回放'
         : pending[1 - side]
           ? '点敌方预告选中施术者 · 可用打断或保护技能应对'
-          : '选择目标后点奥义 · 长按技能查看详情',
+          : '点选目标后施放奥义 · 长按灵将或技能查看详情',
     )
   }
   if (presentation) presentation.advance(elapsed)
@@ -664,7 +666,13 @@ function click(a: string) {
       try {
         const host = $<HTMLInputElement>('#server').value.trim(),
           ice = $<HTMLTextAreaElement>('#ice').value.trim()
-        parseOptions(host, ice)
+        const relay = $<HTMLInputElement>('#relay').checked
+        const opts = parseOptions(host, ice, relay)
+        // 在保存前用浏览器本身校验所支持的 ICE 地址和凭据格式，不会发起拨号。
+        const probe = new RTCPeerConnection(opts.config)
+        probe.close()
+        netRelay = relay
+        sessionStorage.setItem('relay', String(relay))
         netServer = host
         netIce = ice
         sessionStorage.setItem('server', host)
@@ -672,7 +680,7 @@ function click(a: string) {
         close()
         toast('已保存到当前标签页')
       } catch {
-        toast('请检查信令网址和 ICE 配置格式')
+        toast('请检查信令、ICE 地址与 TURN 临时凭据。仅中继需配置 TURN。')
       }
       break
     case 'host':
@@ -685,7 +693,37 @@ function click(a: string) {
     case 'ready':
       readyUp()
       break
+    case 'retryDialog':
+      close()
+      netChanged()
+      break
+    case 'diagnose':
+      if (link) {
+        modal(
+          '连接诊断',
+          '<p>仅记录本次房间的连接阶段、候选计数和错误码。可复制给开发者。</p><pre id="netJournal"></pre>' +
+            btn('copyLog', '复制诊断') +
+            (!link.connected ? btn('retryNet', '重连') : ''),
+        )
+        refreshNet()
+      }
+      break
+    case 'copyLog':
+      if (link)
+        navigator.clipboard
+          ?.writeText(link.diagnostics.text())
+          .then(() => toast('已复制诊断记录'))
+          .catch(() => toast('请长按日志手动复制'))
+      break
+    case 'exitRoom': {
+      const code = link?.code
+      home()
+      lobby()
+      if (code) $<HTMLInputElement>('#code').value = code
+      break
+    }
     case 'retryNet':
+      close()
       link?.retry()
       break
     case 'share':
@@ -833,6 +871,7 @@ function click(a: string) {
     case 'fight':
       startLocal()
       break
+    case 'target':
     case 'aim': {
       const v = presentation?.view || battle!
       if (v.units[id]?.hp) {
@@ -840,28 +879,6 @@ function click(a: string) {
         else target = id
         focusUnits()
       }
-      break
-    }
-    case 'target': {
-      const view = presentation?.view || battle!,
-        u = view.units[id]
-      if (!u?.hp) return
-      const friend = u.side === side
-      if ((friend ? ally : target) === id) {
-        modal(
-          name(u) + ' · ' + u.hp + '/' + u.max,
-          '<p>' +
-            Object.entries(u.buffs)
-              .map(([k, v]) => term(k) + ' ' + v!.value + ' · 余' + (v!.until - view.round + 1) + '轮')
-              .join('，') +
-            '</p>' +
-            skillInfo(u.id),
-        )
-        return
-      }
-      if (friend) ally = id
-      else target = id
-      focusUnits()
       break
     }
     case 'cast':
@@ -928,18 +945,26 @@ function click(a: string) {
   }
 }
 let pointer: { id: number; x: number; y: number; data: string; el: HTMLElement; moving: boolean } | undefined
-let suppress = 0,
-  hold = 0
+let suppress = 0
+bindPress((unit, skill) => {
+  if (page !== 'battle' || overlay.innerHTML) return
+  if (skill !== undefined) return modal('技能详情', skillInfo(+skill))
+  if (unit === undefined) return
+  const view = presentation?.view || battle!,
+    u = view.units[+unit]
+  if (!u?.hp) return
+  const buffs = Object.entries(u.buffs)
+    .map(([k, v]) => term(k) + ' ' + v!.value + ' · 余' + Math.max(1, v!.until - view.round + 1) + '轮')
+    .join('，')
+  modal(
+    name(u) + ' · ' + u.hp + '/' + u.max,
+    '<div class="unitSummary">查看时的状态　' + (buffs || '无附加状态') + '</div>' + details(u.id),
+    true,
+  )
+})
 document.addEventListener('pointerdown', (e) => {
-  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-drag],[data-hold]')
+  const el = (e.target as HTMLElement).closest<HTMLElement>('[data-drag]')
   if (!el || page === 'gallery' || el.closest('.bans')) return
-  if (el.dataset.hold) {
-    hold = window.setTimeout(() => {
-      suppress = performance.now() + 900
-      modal('技能详情', skillInfo(+el.dataset.hold!))
-    }, 420)
-    return
-  }
   pointer = { id: e.pointerId, x: e.clientX, y: e.clientY, data: el.dataset.drag!, el, moving: false }
 })
 document.addEventListener('pointermove', (e) => {
@@ -960,7 +985,6 @@ document.addEventListener('pointermove', (e) => {
   $('#ghost').style.transform = 'translate(' + (e.clientX - 36) + 'px,' + (e.clientY - 36) + 'px)'
 })
 function endDrag(e: PointerEvent) {
-  clearTimeout(hold)
   const p = pointer
   pointer = undefined
   $('#ghost')?.remove()
@@ -1005,7 +1029,8 @@ let link: Link | null = null,
   guestTeam: Team = [],
   retrying = false
 let netServer = sessionStorage.getItem('server') || '',
-  netIce = sessionStorage.getItem('ice') || ''
+  netIce = sessionStorage.getItem('ice') || '',
+  netRelay = sessionStorage.getItem('relay') === 'true'
 const invitation = () => new URLSearchParams(location.search).get('room') || ''
 function lobby() {
   moveTo('online')
@@ -1020,22 +1045,25 @@ function lobby() {
     btn('join', '加入房间') +
     '</div>' +
     btn('network', '网络设置', 'plain') +
-    '<p>默认使用公共信令。遇到网络限制时，可切换信令服务或填写自己的 STUN / TURN。房间不设账号，请只分享给信任的好友。</p></section>'
+    '<p>使用公共信令发现好友。若直连失败，双方可换用其他网络或配置可信的 TURN 中继。房间不设账号，请只分享给信任的好友。</p></section>'
 }
 function network() {
   modal(
     '网络设置',
     '<p>双方须使用同一信令服务。以下选项仅保存在当前标签页，不随邀请链接发送。请使用可信服务和临时凭据。</p>信令地址<input id="server" placeholder="https://0.peerjs.com" value="' +
       esc(netServer) +
-      '"><p>ICE 服务器列表，留空使用默认 STUN。填 [] 仅使用本地网络。</p><textarea id="ice" placeholder=\'[{"urls":"stun:stun.l.google.com:19302"}]\'>' +
+      '"><p>ICE 列表留空使用三组公共 STUN。自填列表将替换默认值，填 [] 仅使用本地网络。</p><textarea id="ice" placeholder=\'[{"urls":"stun:stun.l.google.com:19302"}]\'>' +
       esc(netIce) +
-      '</textarea>' +
+      '</textarea><p>受限网络建议双方配置自有 TURN，优先尝试支持 TCP 或 TLS 443 的服务。需提供 urls、username 和 credential，可能产生中继流量费用。</p><label class="relayPref"><input type="checkbox" id="relay" ' +
+      (netRelay ? 'checked' : '') +
+      '>仅使用 TURN 中继</label>' +
       btn('applyNet', '保存设置', 'primary'),
   )
 }
 function leave() {
   link?.send('leave', null)
   link?.destroy()
+  $('#lostBanner')?.remove()
   link = null
   ready = [false, false]
   guestTeam = []
@@ -1049,7 +1077,7 @@ function connect(host: boolean, boss = false) {
   const code = host ? newCode() : $<HTMLInputElement>('#code').value.trim().toUpperCase()
   if (!codePattern.test(code)) return toast('请输入六位房号')
   try {
-    const opts = parseOptions(netServer, netIce)
+    const opts = parseOptions(netServer, netIce, netRelay)
     leave()
     team = read('team', line([0, 1, 2, 3]))
     if (!validTeam(team)) team = line([0, 1, 2, 3])
@@ -1060,6 +1088,7 @@ function connect(host: boolean, boss = false) {
     selected = team[0].id
     side = host ? 0 : 1
     link = new Link(host, code, opts, netChanged, message)
+    link.refresh = refreshNet
     moveTo('room')
     drawRoom()
   } catch {
@@ -1068,18 +1097,44 @@ function connect(host: boolean, boss = false) {
     toast('浏览器或网络配置不支持 WebRTC，请检查设置')
   }
 }
+function refreshNet() {
+  if (!link) return
+  const el = $('#linkProgress'),
+    log = $('#netJournal')
+  if (el) el.textContent = link.status
+  if (log) {
+    log.textContent = link.diagnostics.text()
+    log.scrollTop = log.scrollHeight
+  }
+}
 function netChanged() {
   const l = link
   if (!l) return
-  if (page === 'room') drawRoom()
-  else if (page === 'battle' || page === 'result') {
+  refreshNet()
+  if (page === 'room') {
+    if (!!$('[data-a="ready"]') !== l.connected) drawRoom()
+  } else if (page === 'battle' || page === 'result') {
     if (!l.connected) {
       clearTimeout(timer)
-      modal(
-        '好友暂时掉线',
-        '<p>' + esc(l.status) + '</p>' + btn('retryNet', '重连') + btn('home', '结束联机'),
-      )
+      if (!$('#lostBanner')) {
+        const banner = document.createElement('button')
+        banner.id = 'lostBanner'
+        banner.dataset.a = 'retryDialog'
+        banner.textContent = '连接中断 · 查看与重连'
+        document.body.append(banner)
+      }
+      if (!$('#netJournal') && !$('#linkProgress'))
+        modal(
+          '连接中断',
+          '<p id="linkProgress" role="status">' +
+            esc(l.status) +
+            '</p>' +
+            btn('retryNet', '重连') +
+            btn('diagnose', '诊断') +
+            btn('exitRoom', '退出房间'),
+        )
     } else {
+      $('#lostBanner')?.remove()
       close()
       if (l.host) schedule()
     }
@@ -1091,15 +1146,17 @@ function drawRoom() {
     status = link.status
   const old = $('.collection')?.scrollTop || 0
   app.innerHTML =
-    head((coop ? '双人合战' : '好友对战') + ' · ' + link.code, link.host ? '房主' : '客方') +
+    head((coop ? '双人合战' : '好友对战') + ' · ' + link.code, link.host ? '房主' : '客方', 'exitRoom') +
     '<div class="setup room"><section class="board"><div class="row"><strong id="roomcode">' +
     link.code +
     '</strong>' +
     btn('share', '复制邀请') +
-    btn('chat', '聊天 ' + chat.length) +
+    btn('chat', '聊天 ' + chat.length, '', !link.connected) +
+    btn('diagnose', '诊断') +
     '</div>' +
-    '<div class="netStatus">' +
+    '<div class="netStatus" role="status"><span id="linkProgress">' +
     esc(status) +
+    '</span>' +
     (link.connected ? '　好友' + (ready[1 - i] ? '已准备' : '布阵中') : '') +
     '</div>' +
     grid(team, selected, !ready[i], i) +
@@ -1207,7 +1264,7 @@ function message(kind: string, d: any) {
       document.querySelector('[data-a=chat]')?.remove()
       close()
     } else home()
-    toast('对方已离开房间')
+    toast(l.host ? '好友已退出，房间已关闭' : '房主已退出，房间已关闭')
     return
   }
   if (kind === 'chat' && validText(d)) {

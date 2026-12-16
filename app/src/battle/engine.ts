@@ -48,6 +48,8 @@ export type Event = {
   visual?: '吸收' | '闪避' | '替身' | '召唤' | '净化' | '驱散' | '状态'
   hp?: number
   shield?: number
+  guarded?: boolean
+  absorbed?: number
   input?: number
   output?: number
   energy?: number
@@ -57,6 +59,7 @@ export type Event = {
   amount?: number
   crit?: boolean
   chain?: number
+  combo?: number
   art?: boolean
 }
 export type Battle = {
@@ -233,16 +236,23 @@ function passive(s: Battle, u: Unit, trigger: Trigger, target?: Unit) {
       effects(s, u, target || front(s, u), p.fx)
     }
 }
-function loss(s: Battle, u: Unit, t: Unit, n: number, pierce = false, crit = false) {
+function loss(s: Battle, u: Unit, t: Unit, n: number, pierce = false, crit = false, guarded = false) {
   if (!t.hp) return
-  let hit = Math.max(1, Math.round(n))
+  let hit = Math.max(1, Math.round(n)),
+    absorbed = 0
   if (t.buffs.护盾 && !pierce) {
     const absorb = Math.min(hit, t.buffs.护盾.value)
+    absorbed = absorb
     hit -= absorb
     t.buffs.护盾.value -= absorb
     if (!t.buffs.护盾.value) delete t.buffs.护盾
     if (!hit) {
-      log(s, name(t) + ' 护盾吸收', u, t, { visual: '吸收', shield: t.buffs.护盾?.value || 0 })
+      log(s, name(t) + ' 护盾吸收', u, t, {
+        visual: '吸收',
+        guarded,
+        absorbed,
+        shield: t.buffs.护盾?.value || 0,
+      })
       return
     }
   }
@@ -251,6 +261,8 @@ function loss(s: Battle, u: Unit, t: Unit, n: number, pierce = false, crit = fal
   if (u.side !== t.side) u.damage += hit
   log(s, (crit ? '暴击 · ' : '') + name(t) + ' −' + hit, u, t, {
     amount: hit,
+    guarded,
+    absorbed,
     crit,
     hp: t.hp,
     shield: t.buffs.护盾?.value || 0,
@@ -294,7 +306,7 @@ function strike(s: Battle, u: Unit, t: Unit, power: number, basic = false) {
     (s.boss && u.uid === 4 ? 1.32 : 1)
   const guard = alive(s, t.side).find((v) => v !== t && v.buffs.守护 && !v.buffs.定身)
   if (guard) {
-    loss(s, u, guard, dmg * 0.35)
+    loss(s, u, guard, dmg * 0.35, false, false, true)
     dmg *= 0.65
   }
   loss(s, u, t, Math.max(R.minDamage, dmg), false, crit)
@@ -410,7 +422,22 @@ export function effects(s: Battle, u: Unit, t: Unit | undefined, fx: Effect[]) {
   }
   return contact
 }
+// 标注真正命中主目标的事件，不将追打状态分配给分担伤害的守护者、旁侧目标或闪避者。
+// 只向本步事件补充演出信息，保留原有的触发时机、随机数消耗和规则。
+function markContact(s: Battle, u: Unit, t: Unit, chain: number, output: number, input?: number) {
+  const hit = [...s.events]
+    .reverse()
+    .find(
+      (e) =>
+        e.to === t.uid && e.actor === u.uid && !e.guarded && ((e.amount ?? 0) > 0 || e.visual === '吸收'),
+    )
+  if (!hit) return
+  hit.combo = chain
+  hit.input = input
+  if (!t.buffs.霸体) hit.output = output
+}
 function chase(s: Battle, u: Unit, t: Unit, init: number) {
+  if (!t.buffs.霸体) markContact(s, u, t, 1, init)
   let status = init
   for (let n = 1; n <= R.chaseLimit && t.hp > 0 && !t.buffs.霸体; n++) {
     const v = sorted(s, alive(s, u.side)).find((v) => {
@@ -428,6 +455,7 @@ function chase(s: Battle, u: Unit, t: Unit, init: number) {
       chain: n + 1,
     })
     if (!strike(s, v, t, a.ratio)) break
+    markContact(s, v, t, n + 1, a.output, status)
     passive(s, v, '追打后', t)
     status = a.output
   }

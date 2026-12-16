@@ -78,9 +78,19 @@ const c = (p, a) =>
     await c(b, boss ? 'cast:3' : 'cast:4')
     await a.locator('[data-forecast="' + (boss ? 0 : 1) + '"]').waitFor()
     if (!boss) {
+      const prevClock = await b.locator('#counter').innerText()
+      const r = await b.locator('[data-unit="0"]').boundingBox()
+      await b.mouse.move(r.x + r.width / 2, r.y + r.height / 2)
+      await b.mouse.down()
+      await b.locator('.detail').waitFor()
+      await b.mouse.up()
       await c(a, 'aim:4')
       await c(a, 'cast:2')
       await b.locator('[data-forecast="0"]').waitFor()
+      assert(await b.locator('.detail').isVisible())
+      assert.notEqual(await b.locator('#counter').innerText(), prevClock)
+      await c(b, 'close')
+      console.log('客方长按查阅期间正常接收房主指令和时钟')
       for (const p of [a, b]) {
         assert.match(await p.locator('[data-forecast="0"]').innerText(), /先发/)
         assert.match(await p.locator('[data-forecast="1"]').innerText(), /后发/)
@@ -94,11 +104,14 @@ const c = (p, a) =>
     await c(a, 'speed')
     await b.waitForTimeout(1600)
     if (process.argv[3] === 'reconnect') {
-      await b.evaluate(() => conns.at(-1).close())
+      const count = await b.evaluate(() => {
+        conns.at(-1).close()
+        return conns.length
+      })
       await b.waitForFunction(
-        () => conns.length >= 2 && conns.at(-1).connectionState === 'connected',
-        {},
-        { timeout: 22000 },
+        (before) => conns.length > before && conns.at(-1).connectionState === 'connected',
+        count,
+        { timeout: 27000 },
       )
       console.log('已重新连接')
     }

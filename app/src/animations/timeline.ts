@@ -79,6 +79,11 @@ export function sequence(events: Event[]): Timeline {
   return { clips, duration: elapsed + T.between }
 }
 export function visualTarget(c: Clip) {
+  const contact = c.hits.find(
+    (b) =>
+      b.event.combo || (b.event.to === c.lead.to && ['吸收', '替身', '闪避'].includes(b.event.visual || '')),
+  )
+  if (contact) return contact.event.to
   const hit = c.hits.find((b) => (b.event.amount || 0) > 0 && b.event.to === c.lead.to)
   return (
     (hit || c.hits.find((b) => (b.event.amount || 0) > 0) || c.hits.find((b) => b.event.amount))?.event.to ??
